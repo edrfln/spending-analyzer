@@ -18,6 +18,16 @@ node_modules/
 frontend/node_modules/
 **/node_modules/
 
+# Python virtualenv and caches
+.venv/
+parsers/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Binaries and build artifacts
+bin/
+
 # Environment files
 .env
 .env.*
