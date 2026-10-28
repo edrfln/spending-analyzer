@@ -1,0 +1,47 @@
+version: '3'
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  dev:
+    desc: Run server with live reload via air
+    cmds:
+      - air
+
+  gen:
+    desc: Generate code from SQL queries and OpenAPI specs
+    cmds:
+      - sqlc generate
+      - oapi-codegen -config api/oapi-server.yaml api/openapi.yaml
+      - oapi-codegen -config api/oapi-types.yaml api/openapi.yaml
+
+  test:
+    desc: Run backend unit tests and parser test suites
+    cmds:
+      - go test -v ./...
+      - uv run pytest parsers
+
+  lint:
+    desc: Run Go vet and static analysis
+    cmds:
+      - go vet ./...
+
+  parse:
+    desc: Run statement parser CLI (e.g. task parse -- --bank auto file.pdf)
+    cmds:
+      - uv run statement-parse {{.CLI_ARGS}}
+
+  build:
+    desc: Build server and spend CLI binaries
+    cmds:
+      - mkdir -p bin
+      - go build -o bin/server ./cmd/server
+      - go build -o bin/spend ./cmd/spend
+
+  docker:
+    desc: Build Docker container image
+    cmds:
+      - docker build -t spending-analyzer:latest -f deploy/Dockerfile .

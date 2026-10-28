@@ -1,0 +1,28 @@
+# Data and databases
+data/
+*.db*
+*.sqlite*
+
+# Sensitive and private test data / golden files
+**/private/
+testdata/private/
+parsers/tests/golden/private/
+
+# Web / frontend build output
+frontend/dist/
+internal/httpapi/web/*
+!internal/httpapi/web/.gitkeep
+
+# Node modules
+node_modules/
+frontend/node_modules/
+**/node_modules/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Development, OS & temp files
+tmp/
+.DS_Store
