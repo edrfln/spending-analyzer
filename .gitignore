@@ -1,6 +1,10 @@
 # Data and databases
 data/
+*.db
+*.db-wal
+*.db-shm
 *.db*
+*.sqlite
 *.sqlite*
 
 # Sensitive and private test data / golden files
@@ -36,3 +40,4 @@ bin/
 # Development, OS & temp files
 tmp/
 .DS_Store
+.agents/

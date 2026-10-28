@@ -1,0 +1,215 @@
+# Spending Analyzer — Development Checklist
+
+A phase-by-phase tracking and verification checklist for building the **Spending Analyzer** web application.
+
+---
+
+## Progress Overview
+
+| Phase | Description | Status | Branch | Commit |
+| :--- | :--- | :---: | :--- | :--- |
+| **Phase 0** | Tools Check & Environment Verification | Completed | `phase-1-skeleton` | [`2fb70e4`](../cmd/server/main.go) |
+| **Phase 1** | Project Skeleton, Config & Healthz | Completed | `phase-1-skeleton` | [`2fb70e4`](../cmd/server/main.go) |
+| **Phase 2** | Statement Parsers (Blu CSV, Jago/SeaBank PDF, Balance Checks) | Completed | `phase-2-parsers` | [`f6dde74`](../internal/ingest/blu/parser.go) |
+| **Phase 3** | Database, Embedded Migrations, Seed & sqlc | Completed | `phase-3-database` | Pending |
+| **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | **Next Up** | `phase-4-imports` | Pending |
+| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Planned | `phase-5-enrichment` | Pending |
+| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Planned | `phase-6-reports` | Pending |
+| **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | Planned | `phase-7-frontend` | Pending |
+| **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Planned | `phase-8-ops` | Pending |
+
+---
+
+## Detailed Phase Checklists
+
+### Phase 0: Tools Check
+- [x] Verify Go (1.23+)
+- [x] Verify Node.js (20+) & package managers (pnpm / corepack)
+- [x] Verify Python (3.12+) & uv
+- [x] Verify Air (live reload)
+- [x] Verify Docker
+- [x] Document installation commands for optional CLI helpers (`task`, `sqlc`, `goose`, `oapi-codegen`)
+
+---
+
+### Phase 1: Project Skeleton
+- [x] Initialize Go module (`github.com/edrfln/spending-analyzer`)
+- [x] Configure `.gitignore` (`data/`, `*.db*`, `*/private/`, web build output, `node_modules`, `.env`)
+- [x] Configure environment variables and config loader (`internal/config/config.go`)
+- [x] Implement Chi HTTP server with `/healthz` endpoint (`cmd/server/main.go`, `internal/httpapi/router.go`)
+- [x] Create project `Taskfile.yml` for dev, gen, test, lint, parse, build, docker
+- [x] Add HTML UI prototype in `docs/spending-prototype.html`
+- [x] **Verification**: `/healthz` returns `{"status":"ok"}`; `git status` clean
+
+---
+
+### Phase 2: Statement Parsers
+- [x] Define JSON schema for parsed statements (`schema/statement.schema.json`)
+- [x] Python parser package (`statement-parsers`) with `uv`:
+  - [x] Common helpers: amounts, months (Indonesian locale), rows, balance checker
+  - [x] Jago PDF parser (`parsers/src/statement_parsers/jago.py`)
+  - [x] SeaBank PDF parser (`parsers/src/statement_parsers/seabank.py`)
+  - [x] CLI entry point: `statement-parse --bank {auto,jago,seabank,gopay} FILE`
+  - [x] Redaction utility and golden sample generator
+- [x] Go Blu CSV parser (`internal/ingest/blu/parser.go`):
+  - [x] Skip 4 metadata rows, parse CSV lines, extract type, remarks, counterparty, ref
+  - [x] Enforce mandatory balance check: `previous_balance + amount == balance`
+  - [x] Match footer totals (Saldo Awal, Total Pemasukan, Total Pengeluaran, Saldo Akhir)
+- [x] Go subprocess wrapper for PDF parsers (`internal/ingest/pdfparser/parser.go`)
+- [x] **Verification**:
+  - [x] Jago & SeaBank golden PDFs pass balance check with exit code 0
+  - [x] Blu Sept 2026 test parses exactly 82 rows and matches footer totals
+  - [x] Tampering row amount triggers `BalanceCheckError` / `BalanceMismatchError` reporting exact row
+  - [x] Pytest suite passes (15 tests); Go parser unit tests pass
+
+---
+
+### Phase 3: Database & Store (Current Phase)
+- [x] Create branch `phase-3-database`
+- [x] Database Schema & Migrations (`internal/store/migrations/`):
+  - [x] `accounts` (id, provider, account_no, name, kind, is_own, tracked)
+  - [x] `imports` (id, account_id, file_hash UNIQUE, period_start, period_end, opening_balance, closing_balance, imported_at)
+  - [x] `transactions` (id, account_id, import_id, posted_at, amount_minor, balance_minor, raw_description, txn_type, counterparty_name, counterparty_bank, counterparty_account, ref, row_hash UNIQUE)
+  - [x] `enrichments` (transaction_id, kind, category_id, platform_id, merchant_id, parent_transaction_id, transfer_pair_id, rule_id, is_one_off, is_manual)
+  - [x] `categories` (id, name, color, parent_id, excluded_from_spending)
+  - [x] `platforms` (id, name)
+  - [x] `merchants` (id, name, default_category_id, default_platform_id)
+  - [x] `category_rules` (id, priority, match_field, pattern, category_id, platform_id, merchant_id, kind_override)
+- [x] Seed Data Migration:
+  - [x] Accounts: Blu, Jago, SeaBank, GoPay (tracked); Saqu, BCA (untracked)
+  - [x] Categories with Rupiah note palette: Food, Groceries, Shopping, Transport & travel, Bills & utilities, Entertainment, Pets, Transfers to people, PayLater, plus excluded Savings and Uncategorized
+  - [x] Starter category rules
+- [x] SQLite Store Setup (`internal/store/store.go`):
+  - [x] `modernc.org/sqlite` driver (pure Go / no CGO)
+  - [x] WAL mode (`PRAGMA journal_mode=WAL`), busy timeout, `PRAGMA foreign_keys=ON`
+  - [x] Enforce single-writer concurrency (`db.SetMaxOpenConns(1)`)
+  - [x] Embedded migration runner via `goose` and `//go:embed migrations/*.sql`
+- [x] Query definitions (`internal/store/queries/`) & `sqlc.yaml`:
+  - [x] Account queries
+  - [x] Import queries (with file hash conflict detection)
+  - [x] Transaction insertion with `ON CONFLICT (row_hash) DO NOTHING`
+  - [x] Rule and category queries
+  - [x] Run `sqlc generate` into `internal/store/sqlc/`
+- [x] **Verification**:
+  - [x] Fresh database auto-creates tables and seeds on startup
+  - [x] Inserting a duplicate transaction with same `row_hash` is a clean no-op
+  - [x] Unit & integration tests pass
+
+---
+
+### Phase 4: Import Pipeline & API
+- [ ] Write OpenAPI specification (`api/openapi.yaml`):
+  - [ ] `POST /api/imports` (multipart file upload)
+  - [ ] `GET /api/imports` (import history)
+  - [ ] `GET /api/accounts` (accounts with tracked flag and last imported date)
+  - [ ] `GET /api/transactions` (paginated, filtered)
+  - [ ] `PATCH /api/transactions/{id}`
+  - [ ] `GET/POST /api/rules`
+  - [ ] `GET /api/categories`
+  - [ ] `GET /api/breakdown`
+  - [ ] `GET /api/not-counted`
+- [ ] Run `oapi-codegen` to generate Go chi-server and models
+- [ ] Importer service (`internal/ingest/`):
+  - [ ] Auto-detect file format (Blu CSV vs. Jago PDF vs. SeaBank PDF)
+  - [ ] Compute SHA-256 file hash and check if already imported
+  - [ ] Persist file to `data/uploads/<hash>`
+  - [ ] Parse and validate balance check
+  - [ ] Compute `row_hash = sha256(account_id | posted_at | amount_minor | balance_minor | ref or description)`
+  - [ ] Batch insert transactions with count of added vs. skipped rows
+- [ ] CLI subcommand: `spend import <file>` (`cmd/spend/main.go`)
+- [ ] Bruno API collection (`api/bruno/`) for manual & regression testing
+- [ ] **Verification**:
+  - [ ] Re-importing the same statement file returns 0 added rows
+  - [ ] Tampered file returns HTTP 422 with row details and stores nothing in DB
+
+---
+
+### Phase 5: Enrichment Pipeline & Self-Transfer Matching
+- [ ] Implement Enrichment Pipeline (`internal/enrich/`):
+  1. **Self-transfer detection**: Counterparty name $\in$ `OWNER_NAMES` or counterparty account $\in$ own accounts $\to$ `untracked_transfer`
+  2. **Transfer pair matching**: Outgoing self-transfer on tracked account $\leftrightarrow$ incoming row on target account (same amount, 0–2 days apart) $\to$ both marked `internal_transfer` with shared `transfer_pair_id`
+  3. **Savings classification**: bluSaving autodebit/withdrawals $\to$ `internal_transfer` (category Savings)
+  4. **Fee folding**: "Biaya" with matching ref $\to$ `fee`, linking `parent_transaction_id`
+  5. **Cashback, Interest, Tax**: Flagged to dedicated kinds (excluded from spending)
+  6. **Debt payments**: SpayLater, Indodana $\to$ `spend` (category PayLater)
+  7. **Sign resolution**: Remaining negative $\to$ `spend`; positive $\to$ `income`
+  8. **Rule-based Categorization**: Priority-ordered matching; GO-FOOD merchant extraction; fallback to Uncategorized
+- [ ] Endpoints for manual overrides:
+  - [ ] `PATCH /api/transactions/{id}` (updates category, platform, merchant, one-off, `is_manual=true`, optional `save_rule`)
+  - [ ] `POST /api/rules` (adds rule and triggers recompute of non-manual transactions)
+  - [ ] CLI subcommand: `spend recompute`
+- [ ] **Verification**:
+  - [ ] Blu + SeaBank Sept transfers on 1 Sep pair up automatically
+  - [ ] Blu Sept real spending is $\approx$ Rp7.2M (instead of raw Rp14.9M)
+  - [ ] Uncategorized rate $< 5\%$ with seed rules
+  - [ ] Table-driven tests for transfer matching pass (`match_test.go`)
+
+---
+
+### Phase 6: Reporting Engine
+- [ ] Aggregation Service (`internal/report/`):
+  - [ ] `GET /api/breakdown`:
+    - [ ] Dynamic grouping levels (`category`, `platform`, `merchant`)
+    - [ ] Drill-down path filtering (`cat:Food`, `cat:Food,plat:GoFood`)
+    - [ ] Date range filtering with half-open intervals
+    - [ ] Fold associated fees into parent transaction amounts
+    - [ ] Toggle to include/exclude one-offs
+    - [ ] Period comparison calculation (delta amount and percentage)
+  - [ ] `GET /api/not-counted`:
+    - [ ] Aggregates internal transfers, untracked transfers, and excluded one-offs
+- [ ] **Verification**:
+  - [ ] Shares sum to $100\% \pm 0.1\%$
+  - [ ] Drill totals equal the parent row total exactly
+  - [ ] Query response time $< 50\text{ ms}$ for 3 months of data
+
+---
+
+### Phase 7: Frontend Application
+- [ ] Scaffold Vite + React + TypeScript in `frontend/`:
+  - [ ] Tailwind CSS + Radix UI / shadcn components (Drawer bottom sheets)
+  - [ ] TanStack Query & TanStack Table
+  - [ ] React Router with URL search param state sync
+  - [ ] `openapi-fetch` client generated from `api/openapi.yaml`
+- [ ] Build UI views strictly following `docs/spending-prototype.html`:
+  - [ ] **Breakdown view**: Hero answer sentence, total spent, proportional colored strip, ranked group list with deltas, drill-down navigation, Not Counted summary trigger
+  - [ ] **Transactions view**: Real-time search, category/kind filter chips, sticky date headers with day totals, transaction item drawer with category selector & rule creator
+  - [ ] **Imports view**: File upload dropzone, tracked/untracked accounts overview, past import status history with error callouts
+  - [ ] **Rules view**: Ordered priority rule list with drag/reorder and rule creation modal
+- [ ] Mobile & Responsive:
+  - [ ] Mobile bottom navigation bar + desktop left-rail navigation ($\ge 760\text{px}$)
+  - [ ] Touch gestures (swipe-to-dismiss bottom sheets)
+  - [ ] Minimum 44px tap targets
+- [ ] Embed SPA into Go binary via `internal/httpapi/web/` and `//go:embed`
+- [ ] **Verification**:
+  - [ ] Single Go binary serves both API and React frontend
+  - [ ] Lighthouse mobile score $\ge 90$ for performance and accessibility
+
+---
+
+### Phase 8: Operations, PWA & Packaging
+- [ ] PWA setup:
+  - [ ] Web app manifest, theme colors (`#EDF0EA`), icons
+  - [ ] Service worker caching app shell only (never `/api`)
+- [ ] Docker multi-stage build:
+  - [ ] Stage 1: Node.js (builds React frontend)
+  - [ ] Stage 2: Go builder (compiles server with embedded frontend)
+  - [ ] Runtime: Python 3.12 slim with uv + compiled Go binary
+  - [ ] Multi-arch support (`linux/amd64`, `linux/arm64`)
+- [ ] Compose & Database backup:
+  - [ ] `deploy/compose.yaml` with restart policies
+  - [ ] Litestream replication configuration (`deploy/litestream.yml`) for WAL streaming to S3/B2
+- [ ] Documentation:
+  - [ ] README guide for running via Tailscale (`tailscale serve --bg 8080`)
+- [ ] **Verification**:
+  - [ ] Docker image builds and runs cleanly for amd64 and arm64
+  - [ ] `litestream restore` successfully restores database from backup
+
+---
+
+## Core Rules & Invariants
+1. **Privacy & Security**: Never commit real statement files or SQLite databases to git. Redact names and account numbers in committed test data.
+2. **Code Generation**: Never hand-edit `internal/store/sqlc/`, `internal/httpapi/gen/`, or frontend types; update schemas and run `task gen`.
+3. **Monetary Values**: All money stored and passed as **INTEGER minor units** (e.g., `Rp10.000` $\to$ `1000000`).
+4. **Mandatory Balance Check**: Ingested statements must satisfy `previous_balance + amount == balance` for every single line.
+5. **Phase Gate**: Execute one phase at a time; run automated verification and wait for user approval before moving to the next.
+
