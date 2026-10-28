@@ -22,7 +22,7 @@ tasks:
     desc: Run backend unit tests and parser test suites
     cmds:
       - go test -v ./...
-      - uv run pytest parsers
+      - uv run --directory parsers pytest tests
 
   lint:
     desc: Run Go vet and static analysis
@@ -32,7 +32,7 @@ tasks:
   parse:
     desc: Run statement parser CLI (e.g. task parse -- --bank auto file.pdf)
     cmds:
-      - uv run statement-parse {{.CLI_ARGS}}
+      - uv run --directory parsers statement-parse {{.CLI_ARGS}}
 
   build:
     desc: Build server and spend CLI binaries
