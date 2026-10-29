@@ -34,3 +34,4 @@ func DetectFee(txn sqlc.Transaction, allTxns []sqlc.Transaction) (isFee bool, pa
 
 	return true, 0
 }
+

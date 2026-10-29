@@ -13,9 +13,9 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 | **Phase 2** | Statement Parsers (Blu CSV, Jago/SeaBank PDF, Balance Checks) | Completed | `phase-2-parsers` | [`f6dde74`](../internal/ingest/blu/parser.go) |
 | **Phase 3** | Database, Embedded Migrations, Seed & sqlc | Completed | `phase-3-database` | Pending |
 | **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | Completed | `phase-4-imports` | [`6bdcd62`](../cmd/spend/main.go) |
-| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Completed | `phase-5-enrichment` | Pending |
-| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | **Next Up** | `phase-6-reports` | Pending |
-| **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | Planned | `phase-7-frontend` | Pending |
+| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Completed | `phase-5-enrichment` | [`9be6f13`](..) |
+| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Completed | `phase-6-reports` | Pending |
+| **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | **Next Up** | `phase-7-frontend` | Pending |
 | **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Planned | `phase-8-ops` | Pending |
 
 ---
@@ -147,20 +147,20 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 ---
 
 ### Phase 6: Reporting Engine
-- [ ] Aggregation Service (`internal/report/`):
-  - [ ] `GET /api/breakdown`:
-    - [ ] Dynamic grouping levels (`category`, `platform`, `merchant`)
-    - [ ] Drill-down path filtering (`cat:Food`, `cat:Food,plat:GoFood`)
-    - [ ] Date range filtering with half-open intervals
-    - [ ] Fold associated fees into parent transaction amounts
-    - [ ] Toggle to include/exclude one-offs
-    - [ ] Period comparison calculation (delta amount and percentage)
-  - [ ] `GET /api/not-counted`:
-    - [ ] Aggregates internal transfers, untracked transfers, and excluded one-offs
-- [ ] **Verification**:
-  - [ ] Shares sum to $100\% \pm 0.1\%$
-  - [ ] Drill totals equal the parent row total exactly
-  - [ ] Query response time $< 50\text{ ms}$ for 3 months of data
+- [x] Aggregation Service (`internal/report/`):
+  - [x] `GET /api/breakdown`:
+    - [x] Dynamic grouping levels (`category`, `platform`, `merchant`)
+    - [x] Drill-down path filtering (`cat:Food`, `cat:Food,plat:GoFood`)
+    - [x] Date range filtering with half-open intervals
+    - [x] Fold associated fees into parent transaction amounts
+    - [x] Toggle to include/exclude one-offs
+    - [x] Period comparison calculation (delta amount and percentage)
+  - [x] `GET /api/not-counted`:
+    - [x] Aggregates internal transfers, untracked transfers, and excluded one-offs
+- [x] **Verification**:
+  - [x] Shares sum to $100\% \pm 0.1\%$
+  - [x] Drill totals equal the parent row total exactly
+  - [x] Query response time $< 50\text{ ms}$ for 3 months of data
 
 ---
 

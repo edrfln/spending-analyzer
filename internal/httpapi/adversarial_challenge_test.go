@@ -387,7 +387,7 @@ func TestChallenger_Idempotency_And_AccountOverride(t *testing.T) {
 func TestChallenger_UnimplementedRoutes_AdversarialMethods(t *testing.T) {
 	rig := setupTestRig(t)
 
-	unimplementedWithValidParams := []struct {
+	implementedWithValidParams := []struct {
 		method string
 		path   string
 	}{
@@ -395,12 +395,12 @@ func TestChallenger_UnimplementedRoutes_AdversarialMethods(t *testing.T) {
 		{http.MethodGet, "/api/not-counted?from=2026-09-01&to=2026-09-30"},
 	}
 
-	for _, tc := range unimplementedWithValidParams {
+	for _, tc := range implementedWithValidParams {
 		t.Run(fmt.Sprintf("%s_%s", tc.method, tc.path), func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, nil)
 			rec := httptest.NewRecorder()
 			rig.router.ServeHTTP(rec, req)
-			assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+			assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 		})
 	}
 

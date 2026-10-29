@@ -15,6 +15,7 @@ import (
 	"github.com/edrfln/spending-analyzer/internal/enrich"
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 	"github.com/edrfln/spending-analyzer/internal/ingest"
+	"github.com/edrfln/spending-analyzer/internal/report"
 	"github.com/edrfln/spending-analyzer/internal/store"
 	"github.com/edrfln/spending-analyzer/internal/store/sqlc"
 )
@@ -25,6 +26,7 @@ type Server struct {
 	store  *store.Store
 	ingest *ingest.Service
 	enrich *enrich.Pipeline
+	report *report.Service
 	logger *slog.Logger
 }
 
@@ -41,6 +43,13 @@ func WithEnrichPipeline(p *enrich.Pipeline) ServerOption {
 	}
 }
 
+// WithReportService configures a custom report service.
+func WithReportService(r *report.Service) ServerOption {
+	return func(s *Server) {
+		s.report = r
+	}
+}
+
 // NewServer constructs an HTTP API server instance.
 func NewServer(st *store.Store, ingestSvc *ingest.Service, logger *slog.Logger, opts ...ServerOption) *Server {
 	if logger == nil {
@@ -50,6 +59,7 @@ func NewServer(st *store.Store, ingestSvc *ingest.Service, logger *slog.Logger, 
 		store:  st,
 		ingest: ingestSvc,
 		enrich: enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JANE DOE"}),
+		report: report.NewService(st),
 		logger: logger,
 	}
 	for _, opt := range opts {
@@ -869,6 +879,32 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 		HasMore:    &hasMore,
 		NextCursor: nextCursor,
 	})
+}
+
+// GetApiBreakdown handles spending breakdown queries.
+// (GET /api/breakdown)
+func (s *Server) GetApiBreakdown(w http.ResponseWriter, r *http.Request, params gen.GetApiBreakdownParams) {
+	ctx := r.Context()
+	resp, err := s.report.GetBreakdown(ctx, params)
+	if err != nil {
+		s.logger.Error("failed to get breakdown", slog.String("error", err.Error()))
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// GetApiNotCounted handles summary of excluded transactions.
+// (GET /api/not-counted)
+func (s *Server) GetApiNotCounted(w http.ResponseWriter, r *http.Request, params gen.GetApiNotCountedParams) {
+	ctx := r.Context()
+	resp, err := s.report.GetNotCounted(ctx, params)
+	if err != nil {
+		s.logger.Error("failed to get not-counted summary", slog.String("error", err.Error()))
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func mapTxFields(

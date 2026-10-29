@@ -98,3 +98,4 @@ func TestCategorizer_Match(t *testing.T) {
 		t.Fatalf("expected CategoryID 99 for unknown, got %v", res3.CategoryID)
 	}
 }
+

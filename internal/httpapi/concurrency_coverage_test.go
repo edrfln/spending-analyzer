@@ -143,22 +143,22 @@ func TestChallenger_CompleteRouteCoverage(t *testing.T) {
 		assert.Equal(t, http.StatusOK, recOk.Result().StatusCode)
 	})
 
-	// 9. GET /api/breakdown -> unimplemented -> HTTP 501
-	t.Run("GET /api/breakdown - Unimplemented (501)", func(t *testing.T) {
+	// 9. GET /api/breakdown -> implemented -> HTTP 200
+	t.Run("GET /api/breakdown - Implemented (200)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/breakdown?from=2026-09-01&to=2026-09-30", nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 	})
 
-	// 10. GET /api/not-counted -> unimplemented -> HTTP 501
-	t.Run("GET /api/not-counted - Unimplemented (501)", func(t *testing.T) {
+	// 10. GET /api/not-counted -> implemented -> HTTP 200
+	t.Run("GET /api/not-counted - Implemented (200)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/not-counted?from=2026-09-01&to=2026-09-30", nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 	})
 
 	// 11. Operational endpoint /healthz -> HTTP 200 {"status":"ok"}

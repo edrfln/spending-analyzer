@@ -1,0 +1,37 @@
+meta {
+  name: Get Spending Breakdown
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/breakdown?from=2026-09-01&to=2026-09-30&level=cat
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: 2026-09-01
+  to: 2026-09-30
+  level: cat
+}
+
+assert {
+  res.status: eq 200
+  res.body.groups: isArray
+  res.body.total_spend: isNumber
+}
+
+tests {
+  test("Breakdown returns 200 OK with total_spend and groups", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().total_spend).to.be.a("number");
+    expect(res.getBody().groups).to.be.an("array");
+  });
+}
+
+docs {
+  # Get Spending Breakdown
+  Returns aggregated spending broken down by category, platform, or merchant.
+  Supports drill-down with path (e.g. `path=cat:Food`), comparison with prior equal period (`compare=true`), and one-offs inclusion (`include_oneoffs=true`).
+}
