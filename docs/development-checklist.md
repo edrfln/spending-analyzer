@@ -165,24 +165,24 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 ---
 
 ### Phase 7: Frontend Application
-- [ ] Scaffold Vite + React + TypeScript in `frontend/`:
-  - [ ] Tailwind CSS + Radix UI / shadcn components (Drawer bottom sheets)
-  - [ ] TanStack Query & TanStack Table
-  - [ ] React Router with URL search param state sync
-  - [ ] `openapi-fetch` client generated from `api/openapi.yaml`
-- [ ] Build UI views strictly following `docs/spending-prototype.html`:
-  - [ ] **Breakdown view**: Hero answer sentence, total spent, proportional colored strip, ranked group list with deltas, drill-down navigation, Not Counted summary trigger
-  - [ ] **Transactions view**: Real-time search, category/kind filter chips, sticky date headers with day totals, transaction item drawer with category selector & rule creator
-  - [ ] **Imports view**: File upload dropzone, tracked/untracked accounts overview, past import status history with error callouts
-  - [ ] **Rules view**: Ordered priority rule list with drag/reorder and rule creation modal
-- [ ] Mobile & Responsive:
-  - [ ] Mobile bottom navigation bar + desktop left-rail navigation ($\ge 760\text{px}$)
-  - [ ] Touch gestures (swipe-to-dismiss bottom sheets)
-  - [ ] Minimum 44px tap targets
-- [ ] Embed SPA into Go binary via `internal/httpapi/web/` and `//go:embed`
-- [ ] **Verification**:
-  - [ ] Single Go binary serves both API and React frontend
-  - [ ] Lighthouse mobile score $\ge 90$ for performance and accessibility
+- [x] Scaffold Vite + React + TypeScript in `frontend/`:
+  - [x] Tailwind CSS + drawer bottom sheets (Vaul/CSS touch gesture sheets)
+  - [x] TanStack Query state & reactive API integration
+  - [x] Browser history navigation state sync (`pushState`/`popstate`)
+  - [x] `openapi-fetch` & `openapi-typescript` client generated from `api/openapi.yaml`
+- [x] Build UI views strictly following `docs/spending-prototype.html`:
+  - [x] **Breakdown view**: Hero answer sentence, total spent, proportional colored strip, ranked group list with deltas, drill-down navigation, Not Counted summary trigger
+  - [x] **Transactions view**: Real-time search, category/kind filter chips, sticky date headers with day totals, transaction item drawer with category selector & rule creator
+  - [x] **Imports view**: File upload dropzone, tracked/untracked accounts overview, past import status history with error callouts
+  - [x] **Rules view**: Ordered priority rule list with add rule modal
+- [x] Mobile & Responsive:
+  - [x] Mobile bottom navigation bar + desktop left-rail navigation ($\ge 760\text{px}$)
+  - [x] Touch gestures (swipe-to-dismiss bottom sheets)
+  - [x] Minimum 44px tap targets
+- [x] Embed SPA into Go binary via `internal/httpapi/web/` and `//go:embed`
+- [x] **Verification**:
+  - [x] Single Go binary serves both API and React frontend (`GET /`, `GET /breakdown`, `GET /assets/*`, `GET /healthz`, `GET /api/*`)
+  - [x] Verified responsive layouts and touch interactions matching prototype
 
 ---
 

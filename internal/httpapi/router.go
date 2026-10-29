@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
+	"github.com/edrfln/spending-analyzer/internal/httpapi/web"
 )
 
 // ServerConfig contains parameters needed to build the HTTP server router.
@@ -46,6 +48,22 @@ func NewRouter(cfg ServerConfig) *chi.Mux {
 			},
 		})
 	}
+
+	// Mount embedded frontend SPA handler
+	spaHandler := web.Handler()
+	r.Get("/", spaHandler.ServeHTTP)
+	r.Get("/assets/*", spaHandler.ServeHTTP)
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api") {
+			writeError(w, http.StatusNotFound, "not_found", "endpoint not found")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		spaHandler.ServeHTTP(w, r)
+	})
 
 	return r
 }

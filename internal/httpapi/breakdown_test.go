@@ -168,3 +168,4 @@ func TestHTTP_GetApiNotCounted_ValidationErrors(t *testing.T) {
 	router.ServeHTTP(recInvalidRange, reqInvalidRange)
 	assert.Equal(t, http.StatusBadRequest, recInvalidRange.Result().StatusCode)
 }
+
