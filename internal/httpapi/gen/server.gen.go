@@ -44,6 +44,15 @@ type ServerInterface interface {
 	// PostApiRules Create a new categorization rule
 	// (POST /api/rules)
 	PostApiRules(w http.ResponseWriter, r *http.Request)
+	// DeleteApiRulesId Delete categorization rule by ID
+	// (DELETE /api/rules/{id})
+	DeleteApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
+	// GetApiRulesId Get categorization rule by ID
+	// (GET /api/rules/{id})
+	GetApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
+	// PutApiRulesId Update categorization rule by ID
+	// (PUT /api/rules/{id})
+	PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
 	// GetApiTransactions List paginated and filtered transactions
 	// (GET /api/transactions)
 	GetApiTransactions(w http.ResponseWriter, r *http.Request, params GetApiTransactionsParams)
@@ -113,6 +122,24 @@ func (_ Unimplemented) GetApiRules(w http.ResponseWriter, r *http.Request) {
 // PostApiRules Create a new categorization rule
 // (POST /api/rules)
 func (_ Unimplemented) PostApiRules(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteApiRulesId Delete categorization rule by ID
+// (DELETE /api/rules/{id})
+func (_ Unimplemented) DeleteApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetApiRulesId Get categorization rule by ID
+// (GET /api/rules/{id})
+func (_ Unimplemented) GetApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutApiRulesId Update categorization rule by ID
+// (PUT /api/rules/{id})
+func (_ Unimplemented) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -437,6 +464,84 @@ func (siw *ServerInterfaceWrapper) PostApiRules(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteApiRulesId operation middleware
+func (siw *ServerInterfaceWrapper) DeleteApiRulesId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteApiRulesId(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetApiRulesId operation middleware
+func (siw *ServerInterfaceWrapper) GetApiRulesId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApiRulesId(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutApiRulesId operation middleware
+func (siw *ServerInterfaceWrapper) PutApiRulesId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutApiRulesId(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetApiTransactions operation middleware
 func (siw *ServerInterfaceWrapper) GetApiTransactions(w http.ResponseWriter, r *http.Request) {
 
@@ -713,6 +818,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/rules", wrapper.PostApiRules)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/rules/{id}", wrapper.DeleteApiRulesId)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/rules/{id}", wrapper.GetApiRulesId)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/rules/{id}", wrapper.PutApiRulesId)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/categories", wrapper.GetApiCategories)

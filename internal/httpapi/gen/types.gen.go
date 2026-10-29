@@ -219,6 +219,12 @@ type CreateCategoryRuleRequest struct {
 	Priority     *int    `json:"priority,omitempty"`
 }
 
+// DeleteCategoryRuleResponse defines model for DeleteCategoryRuleResponse.
+type DeleteCategoryRuleResponse struct {
+	DeletedRuleId int64  `json:"deleted_rule_id"`
+	Message       string `json:"message"`
+}
+
 // DeleteImportResponse defines model for DeleteImportResponse.
 type DeleteImportResponse struct {
 	DeletedImportId          int64  `json:"deleted_import_id"`
@@ -327,6 +333,17 @@ type TransactionWithEnrichment struct {
 	TxnType             string          `json:"txn_type"`
 }
 
+// UpdateCategoryRuleRequest defines model for UpdateCategoryRuleRequest.
+type UpdateCategoryRuleRequest struct {
+	CategoryId   *int64  `json:"category_id,omitempty"`
+	KindOverride *string `json:"kind_override,omitempty"`
+	MatchField   *string `json:"match_field,omitempty"`
+	MerchantId   *int64  `json:"merchant_id,omitempty"`
+	Pattern      *string `json:"pattern,omitempty"`
+	PlatformId   *int64  `json:"platform_id,omitempty"`
+	Priority     *int    `json:"priority,omitempty"`
+}
+
 // UpdateTransactionRequest defines model for UpdateTransactionRequest.
 type UpdateTransactionRequest struct {
 	CategoryId   *int64  `json:"category_id,omitempty"`
@@ -413,6 +430,9 @@ type PostApiImportsMultipartRequestBody PostApiImportsMultipartBody
 
 // PostApiRulesJSONRequestBody defines body for PostApiRules for application/json ContentType.
 type PostApiRulesJSONRequestBody = CreateCategoryRuleRequest
+
+// PutApiRulesIdJSONRequestBody defines body for PutApiRulesId for application/json ContentType.
+type PutApiRulesIdJSONRequestBody = UpdateCategoryRuleRequest
 
 // PatchApiTransactionsIdJSONRequestBody defines body for PatchApiTransactionsId for application/json ContentType.
 type PatchApiTransactionsIdJSONRequestBody = UpdateTransactionRequest

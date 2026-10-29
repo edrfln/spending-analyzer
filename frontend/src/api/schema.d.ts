@@ -109,6 +109,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get categorization rule by ID */
+        get: operations["getApiRulesId"];
+        /** Update categorization rule by ID */
+        put: operations["putApiRulesId"];
+        post?: never;
+        /** Delete categorization rule by ID */
+        delete: operations["deleteApiRulesId"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/categories": {
         parameters: {
             query?: never;
@@ -403,6 +422,23 @@ export interface components {
         DeleteImportsResponse: {
             deleted_imports_count: number;
             deleted_transactions_count: number;
+            message: string;
+        };
+        UpdateCategoryRuleRequest: {
+            pattern?: string;
+            /** Format: int64 */
+            category_id?: number;
+            match_field?: string;
+            priority?: number;
+            /** Format: int64 */
+            platform_id?: number | null;
+            /** Format: int64 */
+            merchant_id?: number | null;
+            kind_override?: string | null;
+        };
+        DeleteCategoryRuleResponse: {
+            /** Format: int64 */
+            deleted_rule_id: number;
             message: string;
         };
     };
@@ -763,6 +799,139 @@ export interface operations {
             };
             /** @description Invalid request payload */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiRulesId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Category rule details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryRule"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiRulesId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCategoryRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated category rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryRule"];
+                };
+            };
+            /** @description Invalid request payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiRulesId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Category rule deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteCategoryRuleResponse"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
