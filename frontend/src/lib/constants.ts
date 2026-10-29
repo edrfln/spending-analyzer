@@ -82,3 +82,4 @@ export function getPeriods(): PeriodOption[] {
     },
   ];
 }
+
