@@ -121,6 +121,75 @@ func (q *Queries) ListCategoryRules(ctx context.Context) ([]CategoryRule, error)
 	return items, nil
 }
 
+const listCategoryRulesWithDetails = `-- name: ListCategoryRulesWithDetails :many
+SELECT 
+    r.id,
+    r.priority,
+    r.match_field,
+    r.pattern,
+    r.category_id,
+    c.name AS category_name,
+    r.platform_id,
+    p.name AS platform_name,
+    r.merchant_id,
+    m.name AS merchant_name,
+    r.kind_override
+FROM category_rules r
+LEFT JOIN categories c ON r.category_id = c.id
+LEFT JOIN platforms p ON r.platform_id = p.id
+LEFT JOIN merchants m ON r.merchant_id = m.id
+ORDER BY r.priority DESC, r.id ASC
+`
+
+type ListCategoryRulesWithDetailsRow struct {
+	ID           int64          `json:"id"`
+	Priority     int64          `json:"priority"`
+	MatchField   string         `json:"match_field"`
+	Pattern      string         `json:"pattern"`
+	CategoryID   sql.NullInt64  `json:"category_id"`
+	CategoryName sql.NullString `json:"category_name"`
+	PlatformID   sql.NullInt64  `json:"platform_id"`
+	PlatformName sql.NullString `json:"platform_name"`
+	MerchantID   sql.NullInt64  `json:"merchant_id"`
+	MerchantName sql.NullString `json:"merchant_name"`
+	KindOverride sql.NullString `json:"kind_override"`
+}
+
+func (q *Queries) ListCategoryRulesWithDetails(ctx context.Context) ([]ListCategoryRulesWithDetailsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCategoryRulesWithDetails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCategoryRulesWithDetailsRow{}
+	for rows.Next() {
+		var i ListCategoryRulesWithDetailsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Priority,
+			&i.MatchField,
+			&i.Pattern,
+			&i.CategoryID,
+			&i.CategoryName,
+			&i.PlatformID,
+			&i.PlatformName,
+			&i.MerchantID,
+			&i.MerchantName,
+			&i.KindOverride,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateCategoryRule = `-- name: UpdateCategoryRule :one
 UPDATE category_rules
 SET priority = ?,

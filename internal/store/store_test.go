@@ -122,15 +122,16 @@ func TestOpen_InMemory(t *testing.T) {
 		assert.Positive(t, id)
 	}
 
-	// 4. Verify merchants table seed data (13 merchants)
+	// 4. Verify merchants table seed data (16 merchants)
 	var merchantCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM merchants").Scan(&merchantCount)
 	require.NoError(t, err)
-	assert.Equal(t, 13, merchantCount)
+	assert.Equal(t, 16, merchantCount)
 
 	expectedMerchants := []string{
 		"Indomaret", "Astro", "Shopee", "GoRide", "DAMRI", "PLN", "XL", "Indosat",
 		"TIX ID", "HoYoverse", "Kimi Petshop", "SpayLater", "Humble Baker",
+		"A&W", "Tiket.Com", "Indodana",
 	}
 	for _, m := range expectedMerchants {
 		var id int
@@ -152,11 +153,11 @@ func TestOpen_InMemory(t *testing.T) {
 	assert.Equal(t, "Transport & travel", goRideCatName)
 	assert.Equal(t, "GoRide", goRidePlatName)
 
-	// 5. Verify category_rules table seed data (14 rules)
+	// 5. Verify category_rules table seed data (19 rules)
 	var ruleCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM category_rules").Scan(&ruleCount)
 	require.NoError(t, err)
-	assert.Equal(t, 14, ruleCount)
+	assert.Equal(t, 19, ruleCount)
 
 	// Verify SpayLater rule has kind_override = 'spend'
 	var spayLaterKind string

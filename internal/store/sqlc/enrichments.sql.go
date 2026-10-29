@@ -43,6 +43,44 @@ func (q *Queries) GetEnrichmentByTransactionID(ctx context.Context, transactionI
 	return i, err
 }
 
+const listAllEnrichments = `-- name: ListAllEnrichments :many
+SELECT transaction_id, kind, category_id, platform_id, merchant_id, parent_transaction_id, transfer_pair_id, rule_id, is_one_off, is_manual FROM enrichments
+`
+
+func (q *Queries) ListAllEnrichments(ctx context.Context) ([]Enrichment, error) {
+	rows, err := q.db.QueryContext(ctx, listAllEnrichments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Enrichment{}
+	for rows.Next() {
+		var i Enrichment
+		if err := rows.Scan(
+			&i.TransactionID,
+			&i.Kind,
+			&i.CategoryID,
+			&i.PlatformID,
+			&i.MerchantID,
+			&i.ParentTransactionID,
+			&i.TransferPairID,
+			&i.RuleID,
+			&i.IsOneOff,
+			&i.IsManual,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertEnrichment = `-- name: UpsertEnrichment :one
 INSERT INTO enrichments (
     transaction_id, kind, category_id, platform_id, merchant_id,

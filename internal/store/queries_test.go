@@ -134,7 +134,7 @@ func TestQueries_SeededPlatformsAndMerchants(t *testing.T) {
 	// 2. Merchants
 	merchants, err := q.ListMerchants(ctx)
 	require.NoError(t, err)
-	assert.Len(t, merchants, 13)
+	assert.Len(t, merchants, 16)
 
 	goRide, err := q.GetMerchantByName(ctx, "GoRide")
 	require.NoError(t, err)
@@ -160,7 +160,7 @@ func TestQueries_SeededCategoryRules(t *testing.T) {
 
 	rules, err := q.ListCategoryRules(ctx)
 	require.NoError(t, err)
-	assert.Len(t, rules, 14)
+	assert.Len(t, rules, 19)
 
 	// Verify priority ordering: highest first
 	assert.Equal(t, int64(140), rules[0].Priority)

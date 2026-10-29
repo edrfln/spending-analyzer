@@ -492,11 +492,6 @@ func TestUnimplementedEndpoints_HTTP501(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/categories"},
-		{http.MethodGet, "/api/rules"},
-		{http.MethodPost, "/api/rules"},
-		{http.MethodGet, "/api/transactions"},
-		{http.MethodPatch, "/api/transactions/1"},
 		{http.MethodGet, "/api/breakdown?from=2026-09-01&to=2026-09-30"},
 		{http.MethodGet, "/api/not-counted?from=2026-09-01&to=2026-09-30"},
 	}

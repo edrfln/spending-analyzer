@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/edrfln/spending-analyzer/internal/enrich"
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 	"github.com/edrfln/spending-analyzer/internal/ingest"
 	"github.com/edrfln/spending-analyzer/internal/store"
@@ -22,22 +24,38 @@ type Server struct {
 	gen.Unimplemented
 	store  *store.Store
 	ingest *ingest.Service
+	enrich *enrich.Pipeline
 	logger *slog.Logger
 }
 
 // Compile-time assertion that *Server implements gen.ServerInterface.
 var _ gen.ServerInterface = (*Server)(nil)
 
+// ServerOption configures Server instances.
+type ServerOption func(*Server)
+
+// WithEnrichPipeline configures a custom enrichment pipeline.
+func WithEnrichPipeline(p *enrich.Pipeline) ServerOption {
+	return func(s *Server) {
+		s.enrich = p
+	}
+}
+
 // NewServer constructs an HTTP API server instance.
-func NewServer(st *store.Store, ingestSvc *ingest.Service, logger *slog.Logger) *Server {
+func NewServer(st *store.Store, ingestSvc *ingest.Service, logger *slog.Logger, opts ...ServerOption) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Server{
+	s := &Server{
 		store:  st,
 		ingest: ingestSvc,
+		enrich: enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JANE DOE"}),
 		logger: logger,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // PostApiImports handles statement upload and ingestion via multipart form.
@@ -147,7 +165,12 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 5. Success -> HTTP 201 Created
+	// 5. Trigger automatic enrichment recompute
+	if s.enrich != nil {
+		_ = s.enrich.RecomputeAll(ctx)
+	}
+
+	// 6. Success -> HTTP 201 Created
 	writeJSON(w, http.StatusCreated, gen.ImportResult{
 		Id:             result.ImportID,
 		AccountId:      result.AccountID,
@@ -384,4 +407,563 @@ func parseTimestamp(s string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// GetApiCategories lists all categories with palette colors.
+// (GET /api/categories)
+func (s *Server) GetApiCategories(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cats, err := s.store.Queries().ListCategories(ctx)
+	if err != nil {
+		s.logger.Error("failed to list categories", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list categories")
+		return
+	}
+
+	items := make([]gen.Category, 0, len(cats))
+	for _, c := range cats {
+		var parentID *int64
+		if c.ParentID.Valid {
+			v := c.ParentID.Int64
+			parentID = &v
+		}
+		items = append(items, gen.Category{
+			Id:                   c.ID,
+			Name:                 c.Name,
+			Color:                c.Color,
+			ParentId:             parentID,
+			ExcludedFromSpending: c.ExcludedFromSpending == 1,
+		})
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// GetApiRules lists all categorization rules in priority order.
+// (GET /api/rules)
+func (s *Server) GetApiRules(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rules, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
+	if err != nil {
+		s.logger.Error("failed to list category rules", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list category rules")
+		return
+	}
+
+	items := make([]gen.CategoryRule, 0, len(rules))
+	for _, r := range rules {
+		rule := gen.CategoryRule{
+			Id:         r.ID,
+			Priority:   int(r.Priority),
+			MatchField: r.MatchField,
+			Pattern:    r.Pattern,
+		}
+		if r.CategoryID.Valid {
+			v := r.CategoryID.Int64
+			rule.CategoryId = &v
+		}
+		if r.CategoryName.Valid {
+			rule.CategoryName = &r.CategoryName.String
+		}
+		if r.PlatformID.Valid {
+			v := r.PlatformID.Int64
+			rule.PlatformId = &v
+		}
+		if r.PlatformName.Valid {
+			rule.PlatformName = &r.PlatformName.String
+		}
+		if r.MerchantID.Valid {
+			v := r.MerchantID.Int64
+			rule.MerchantId = &v
+		}
+		if r.MerchantName.Valid {
+			rule.MerchantName = &r.MerchantName.String
+		}
+		if r.KindOverride.Valid {
+			rule.KindOverride = &r.KindOverride.String
+		}
+		items = append(items, rule)
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// PostApiRules creates a new categorization rule and triggers a recompute.
+// (POST /api/rules)
+func (s *Server) PostApiRules(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req gen.CreateCategoryRuleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+		return
+	}
+
+	pattern := strings.TrimSpace(req.Pattern)
+	if pattern == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "pattern is required")
+		return
+	}
+	if req.CategoryId <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "valid category_id is required")
+		return
+	}
+
+	priority := 100
+	if req.Priority != nil {
+		priority = *req.Priority
+	}
+	matchField := "raw_description"
+	if req.MatchField != nil && strings.TrimSpace(*req.MatchField) != "" {
+		matchField = strings.TrimSpace(*req.MatchField)
+	}
+
+	var catID sql.NullInt64
+	catID = sql.NullInt64{Int64: req.CategoryId, Valid: true}
+
+	var platID sql.NullInt64
+	if req.PlatformId != nil && *req.PlatformId > 0 {
+		platID = sql.NullInt64{Int64: *req.PlatformId, Valid: true}
+	}
+
+	var merchID sql.NullInt64
+	if req.MerchantId != nil && *req.MerchantId > 0 {
+		merchID = sql.NullInt64{Int64: *req.MerchantId, Valid: true}
+	}
+
+	var kindOverride sql.NullString
+	if req.KindOverride != nil && strings.TrimSpace(*req.KindOverride) != "" {
+		kindOverride = sql.NullString{String: strings.TrimSpace(*req.KindOverride), Valid: true}
+	}
+
+	created, err := s.store.Queries().CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
+		Priority:     int64(priority),
+		MatchField:   matchField,
+		Pattern:      pattern,
+		CategoryID:   catID,
+		PlatformID:   platID,
+		MerchantID:   merchID,
+		KindOverride: kindOverride,
+	})
+	if err != nil {
+		s.logger.Error("failed to create category rule", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("creating rule: %v", err))
+		return
+	}
+
+	// Trigger pipeline recompute
+	if s.enrich != nil {
+		_ = s.enrich.RecomputeAll(ctx)
+	}
+
+	// Retrieve joined details
+	details, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
+	var responseRule gen.CategoryRule
+	found := false
+	if err == nil {
+		for _, rd := range details {
+			if rd.ID == created.ID {
+				responseRule = gen.CategoryRule{
+					Id:         rd.ID,
+					Priority:   int(rd.Priority),
+					MatchField: rd.MatchField,
+					Pattern:    rd.Pattern,
+				}
+				if rd.CategoryID.Valid {
+					v := rd.CategoryID.Int64
+					responseRule.CategoryId = &v
+				}
+				if rd.CategoryName.Valid {
+					responseRule.CategoryName = &rd.CategoryName.String
+				}
+				if rd.PlatformID.Valid {
+					v := rd.PlatformID.Int64
+					responseRule.PlatformId = &v
+				}
+				if rd.PlatformName.Valid {
+					responseRule.PlatformName = &rd.PlatformName.String
+				}
+				if rd.MerchantID.Valid {
+					v := rd.MerchantID.Int64
+					responseRule.MerchantId = &v
+				}
+				if rd.MerchantName.Valid {
+					responseRule.MerchantName = &rd.MerchantName.String
+				}
+				if rd.KindOverride.Valid {
+					responseRule.KindOverride = &rd.KindOverride.String
+				}
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		responseRule = gen.CategoryRule{
+			Id:         created.ID,
+			Priority:   int(created.Priority),
+			MatchField: created.MatchField,
+			Pattern:    created.Pattern,
+		}
+		if created.CategoryID.Valid {
+			v := created.CategoryID.Int64
+			responseRule.CategoryId = &v
+		}
+		if created.PlatformID.Valid {
+			v := created.PlatformID.Int64
+			responseRule.PlatformId = &v
+		}
+		if created.MerchantID.Valid {
+			v := created.MerchantID.Int64
+			responseRule.MerchantId = &v
+		}
+		if created.KindOverride.Valid {
+			responseRule.KindOverride = &created.KindOverride.String
+		}
+	}
+
+	writeJSON(w, http.StatusCreated, responseRule)
+}
+
+// PatchApiTransactionsId updates a transaction's enrichment/category with manual flag set.
+// (PATCH /api/transactions/{id})
+func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+	var req gen.UpdateTransactionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+		return
+	}
+
+	txn, err := s.store.Queries().GetTransactionByID(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("transaction %d not found", id))
+		return
+	}
+
+	existing, _ := s.store.Queries().GetEnrichmentByTransactionID(ctx, id)
+
+	kind := "spend"
+	if existing.Kind != "" {
+		kind = existing.Kind
+	}
+	if req.Kind != nil && strings.TrimSpace(*req.Kind) != "" {
+		kind = strings.TrimSpace(*req.Kind)
+	}
+
+	catID := existing.CategoryID
+	if req.CategoryId != nil {
+		if *req.CategoryId > 0 {
+			catID = sql.NullInt64{Int64: *req.CategoryId, Valid: true}
+		} else {
+			catID = sql.NullInt64{}
+		}
+	}
+
+	platID := existing.PlatformID
+	if req.PlatformId != nil {
+		if *req.PlatformId > 0 {
+			platID = sql.NullInt64{Int64: *req.PlatformId, Valid: true}
+		} else {
+			platID = sql.NullInt64{}
+		}
+	}
+
+	merchID := existing.MerchantID
+	if req.MerchantName != nil {
+		mName := strings.TrimSpace(*req.MerchantName)
+		if mName != "" {
+			m, err := s.store.Queries().GetMerchantByName(ctx, mName)
+			if err == nil {
+				merchID = sql.NullInt64{Int64: m.ID, Valid: true}
+			} else {
+				createdM, err := s.store.Queries().CreateMerchant(ctx, sqlc.CreateMerchantParams{
+					Name:              mName,
+					DefaultCategoryID: catID,
+					DefaultPlatformID: platID,
+				})
+				if err == nil {
+					merchID = sql.NullInt64{Int64: createdM.ID, Valid: true}
+				}
+			}
+		} else {
+			merchID = sql.NullInt64{}
+		}
+	}
+
+	isOneOff := existing.IsOneOff
+	if req.IsOneOff != nil {
+		if *req.IsOneOff {
+			isOneOff = 1
+		} else {
+			isOneOff = 0
+		}
+	}
+
+	// Save rule if requested
+	if req.SaveRule != nil && *req.SaveRule && catID.Valid {
+		pattern := strings.TrimSpace(txn.CounterpartyName)
+		if pattern == "" {
+			pattern = strings.TrimSpace(txn.RawDescription)
+		}
+		if pattern != "" {
+			_, _ = s.store.Queries().CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
+				Priority:   100,
+				MatchField: "raw_description",
+				Pattern:    pattern,
+				CategoryID: catID,
+				PlatformID: platID,
+				MerchantID: merchID,
+			})
+		}
+	}
+
+	// Upsert enrichment as manual
+	_, err = s.store.Queries().UpsertEnrichment(ctx, sqlc.UpsertEnrichmentParams{
+		TransactionID:       id,
+		Kind:                kind,
+		CategoryID:          catID,
+		PlatformID:          platID,
+		MerchantID:          merchID,
+		ParentTransactionID: existing.ParentTransactionID,
+		TransferPairID:      existing.TransferPairID,
+		RuleID:              existing.RuleID,
+		IsOneOff:            isOneOff,
+		IsManual:            1, // Manual override
+	})
+	if err != nil {
+		s.logger.Error("failed to update enrichment", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("saving enrichment: %v", err))
+		return
+	}
+
+	// If save_rule was requested, trigger pipeline recompute for other non-manual transactions
+	if req.SaveRule != nil && *req.SaveRule && s.enrich != nil {
+		_ = s.enrich.RecomputeAll(ctx)
+	}
+
+	updatedRow, err := s.store.Queries().GetTransactionWithEnrichment(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, mapGetTransactionWithEnrichment(updatedRow))
+}
+
+// GetApiTransactions lists paginated and filtered transactions.
+// (GET /api/transactions)
+func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, params gen.GetApiTransactionsParams) {
+	ctx := r.Context()
+	rows, err := s.store.Queries().ListTransactionsWithEnrichment(ctx)
+	if err != nil {
+		s.logger.Error("failed to list transactions", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list transactions")
+		return
+	}
+
+	var filtered []gen.TransactionWithEnrichment
+	var fromTime, toTime time.Time
+	if params.From != nil {
+		fromTime = params.From.Time
+	}
+	if params.To != nil {
+		toTime = params.To.Time.Add(24*time.Hour - time.Nanosecond)
+	}
+
+	qFilter := ""
+	if params.Q != nil {
+		qFilter = strings.ToLower(strings.TrimSpace(*params.Q))
+	}
+
+	kindFilter := ""
+	if params.Kind != nil {
+		kindFilter = strings.ToLower(string(*params.Kind))
+	}
+
+	accountFilter := ""
+	if params.Account != nil {
+		accountFilter = strings.ToLower(strings.TrimSpace(*params.Account))
+	}
+
+	for _, row := range rows {
+		item := mapListTransactionWithEnrichment(row)
+
+		// Date filter
+		if !fromTime.IsZero() && item.PostedAt.Before(fromTime) {
+			continue
+		}
+		if !toTime.IsZero() && item.PostedAt.After(toTime) {
+			continue
+		}
+
+		// Account filter
+		if accountFilter != "" {
+			accIDStr := strconv.FormatInt(item.AccountId, 10)
+			accNameStr := ""
+			if item.AccountName != nil {
+				accNameStr = strings.ToLower(*item.AccountName)
+			}
+			if accIDStr != accountFilter && !strings.Contains(accNameStr, accountFilter) {
+				continue
+			}
+		}
+
+		// Kind filter
+		if kindFilter != "" && kindFilter != "all" {
+			enrichKind := ""
+			if item.Enrichment != nil && item.Enrichment.Kind != nil {
+				enrichKind = strings.ToLower(*item.Enrichment.Kind)
+			}
+			switch kindFilter {
+			case "spend":
+				if enrichKind != "spend" {
+					continue
+				}
+			case "internal":
+				if enrichKind != "internal_transfer" && enrichKind != "untracked_transfer" {
+					continue
+				}
+			case "income":
+				if enrichKind != "income" {
+					continue
+				}
+			case "oneoff":
+				if item.Enrichment == nil || item.Enrichment.IsOneOff == nil || !*item.Enrichment.IsOneOff {
+					continue
+				}
+			}
+		}
+
+		// Search term filter
+		if qFilter != "" {
+			desc := strings.ToLower(item.RawDescription)
+			cp := ""
+			if item.CounterpartyName != nil {
+				cp = strings.ToLower(*item.CounterpartyName)
+			}
+			ref := ""
+			if item.Ref != nil {
+				ref = strings.ToLower(*item.Ref)
+			}
+			if !strings.Contains(desc, qFilter) && !strings.Contains(cp, qFilter) && !strings.Contains(ref, qFilter) {
+				continue
+			}
+		}
+
+		filtered = append(filtered, item)
+	}
+
+	limit := 50
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+	}
+
+	hasMore := len(filtered) > limit
+	var nextCursor *string
+	if hasMore {
+		filtered = filtered[:limit]
+		lastID := strconv.FormatInt(filtered[len(filtered)-1].Id, 10)
+		nextCursor = &lastID
+	}
+
+	writeJSON(w, http.StatusOK, gen.TransactionListResponse{
+		Items:      filtered,
+		HasMore:    &hasMore,
+		NextCursor: nextCursor,
+	})
+}
+
+func mapTxFields(
+	id int64, accountID int64, accountName string, postedAtStr string,
+	amountMinor int64, balanceMinor int64, rawDesc string, txnType string,
+	counterpartyName string, counterpartyBank string, counterpartyAccount string,
+	refStr string, rowHash string, enrichmentKind sql.NullString,
+	categoryID sql.NullInt64, categoryName sql.NullString, categoryColor sql.NullString,
+	platformID sql.NullInt64, platformName sql.NullString,
+	merchantID sql.NullInt64, merchantName sql.NullString,
+	isManual sql.NullInt64, isOneOff sql.NullInt64,
+) gen.TransactionWithEnrichment {
+	postedAt := parseTimestamp(postedAtStr)
+	var cpName *string
+	if counterpartyName != "" {
+		cpName = &counterpartyName
+	}
+	var cpBank *string
+	if counterpartyBank != "" {
+		cpBank = &counterpartyBank
+	}
+	var cpAccount *string
+	if counterpartyAccount != "" {
+		cpAccount = &counterpartyAccount
+	}
+	var ref *string
+	if refStr != "" {
+		ref = &refStr
+	}
+
+	accName := accountName
+	item := gen.TransactionWithEnrichment{
+		Id:                  id,
+		AccountId:           accountID,
+		AccountName:         &accName,
+		PostedAt:            postedAt,
+		AmountMinor:         amountMinor,
+		BalanceMinor:        balanceMinor,
+		RawDescription:      rawDesc,
+		TxnType:             txnType,
+		CounterpartyName:    cpName,
+		CounterpartyBank:    cpBank,
+		CounterpartyAccount: cpAccount,
+		Ref:                 ref,
+		RowHash:             rowHash,
+	}
+
+	if enrichmentKind.Valid && enrichmentKind.String != "" {
+		manual := isManual.Valid && isManual.Int64 == 1
+		oneOff := isOneOff.Valid && isOneOff.Int64 == 1
+		enrich := gen.EnrichmentInfo{
+			Kind:     &enrichmentKind.String,
+			IsManual: &manual,
+			IsOneOff: &oneOff,
+		}
+		if categoryID.Valid {
+			cid := categoryID.Int64
+			enrich.CategoryId = &cid
+		}
+		if categoryName.Valid {
+			enrich.CategoryName = &categoryName.String
+		}
+		if categoryColor.Valid {
+			enrich.CategoryColor = &categoryColor.String
+		}
+		if platformID.Valid {
+			pid := platformID.Int64
+			enrich.PlatformId = &pid
+		}
+		if platformName.Valid {
+			enrich.PlatformName = &platformName.String
+		}
+		if merchantID.Valid {
+			mid := merchantID.Int64
+			enrich.MerchantId = &mid
+		}
+		if merchantName.Valid {
+			enrich.MerchantName = &merchantName.String
+		}
+		item.Enrichment = &enrich
+	}
+
+	return item
+}
+
+func mapListTransactionWithEnrichment(row sqlc.ListTransactionsWithEnrichmentRow) gen.TransactionWithEnrichment {
+	return mapTxFields(row.ID, row.AccountID, row.AccountName, row.PostedAt, row.AmountMinor, row.BalanceMinor,
+		row.RawDescription, row.TxnType, row.CounterpartyName, row.CounterpartyBank, row.CounterpartyAccount,
+		row.Ref, row.RowHash, row.EnrichmentKind, row.CategoryID, row.CategoryName, row.CategoryColor,
+		row.PlatformID, row.PlatformName, row.MerchantID, row.MerchantName, row.IsManual, row.IsOneOff)
+}
+
+func mapGetTransactionWithEnrichment(row sqlc.GetTransactionWithEnrichmentRow) gen.TransactionWithEnrichment {
+	return mapTxFields(row.ID, row.AccountID, row.AccountName, row.PostedAt, row.AmountMinor, row.BalanceMinor,
+		row.RawDescription, row.TxnType, row.CounterpartyName, row.CounterpartyBank, row.CounterpartyAccount,
+		row.Ref, row.RowHash, row.EnrichmentKind, row.CategoryID, row.CategoryName, row.CategoryColor,
+		row.PlatformID, row.PlatformName, row.MerchantID, row.MerchantName, row.IsManual, row.IsOneOff)
 }

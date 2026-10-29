@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/edrfln/spending-analyzer/internal/config"
+	"github.com/edrfln/spending-analyzer/internal/enrich"
 	"github.com/edrfln/spending-analyzer/internal/ingest"
 	"github.com/edrfln/spending-analyzer/internal/store"
 )
@@ -34,8 +35,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "accounts":
 		return handleAccounts(ctx, args[1:], stdout, stderr)
 	case "recompute":
-		fmt.Fprintln(stdout, "recompute subcommand (available in phase 5)")
-		return 0
+		return handleRecompute(ctx, args[1:], stdout, stderr)
 	case "help", "--help", "-h":
 		printUsage(stdout)
 		return 0
@@ -69,9 +69,10 @@ func handleImport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	filePath := remaining[0]
 
 	// 1. Resolve database path
+	cfg, _ := config.Load()
 	dbPath := *dbFlag
 	if dbPath == "" {
-		if cfg, err := config.Load(); err == nil && cfg.DBPath != "" {
+		if cfg != nil && cfg.DBPath != "" {
 			dbPath = cfg.DBPath
 		} else {
 			dbPath = "data/spending.db"
@@ -152,6 +153,16 @@ func handleImport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	fmt.Fprintf(stdout, "  Closing Balance: %s (%d cents)\n", formatRupiah(result.ClosingBalance), result.ClosingBalance)
 	fmt.Fprintf(stdout, "  Total Rows:      %d (Added: %d, Skipped: %d)\n", result.TotalRows, result.AddedRows, result.SkippedRows)
 	fmt.Fprintf(stdout, "  File Hash:       %s\n", result.FileHash)
+
+	// Trigger automatic enrichment pipeline recompute
+	var ownerNames []string
+	if cfg != nil {
+		ownerNames = cfg.OwnerNames
+	}
+	pipeline := enrich.NewPipeline(st, nil, ownerNames)
+	if err := pipeline.RecomputeAll(ctx); err != nil {
+		fmt.Fprintf(stderr, "Warning: failed to recompute enrichment: %v\n", err)
+	}
 
 	return 0
 }
@@ -236,6 +247,46 @@ Flags for 'import':
 
 Flags for 'accounts':
   --db string            Path to SQLite database (default: config or data/spending.db)`)
+}
+
+func handleRecompute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("recompute", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dbFlag := fs.String("db", "", "path to SQLite database (default: config or data/spending.db)")
+	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: loading config: %v\n", err)
+		return 1
+	}
+
+	dbPath := *dbFlag
+	if dbPath == "" {
+		if cfg.DBPath != "" {
+			dbPath = cfg.DBPath
+		} else {
+			dbPath = "data/spending.db"
+		}
+	}
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: opening database %q: %v\n", dbPath, err)
+		return 1
+	}
+	defer st.Close()
+
+	pipeline := enrich.NewPipeline(st, nil, cfg.OwnerNames)
+	if err := pipeline.RecomputeAll(ctx); err != nil {
+		fmt.Fprintf(stderr, "Error: during recompute: %v\n", err)
+		return 1
+	}
+
+	fmt.Fprintln(stdout, "Enrichment and categorization recomputed successfully.")
+	return 0
 }
 
 func formatRupiah(minor int64) string {

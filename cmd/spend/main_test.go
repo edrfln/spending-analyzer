@@ -218,10 +218,11 @@ func TestCLI_Accounts_Subcommand(t *testing.T) {
 }
 
 func TestCLI_Recompute_Subcommand(t *testing.T) {
+	dbPath, _ := setupTestEnvironment(t)
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"recompute"}, &stdout, &stderr)
-	assert.Equal(t, 0, code)
-	assert.Contains(t, stdout.String(), "recompute subcommand (available in phase 5)")
+	code := run(context.Background(), []string{"recompute", "--db", dbPath}, &stdout, &stderr)
+	assert.Equal(t, 0, code, "stderr: %s", stderr.String())
+	assert.Contains(t, stdout.String(), "recomputed successfully")
 }
 
 func TestCLI_Binary_SubprocessExecution(t *testing.T) {

@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const deleteTransaction = `-- name: DeleteTransaction :exec
@@ -71,6 +72,106 @@ func (q *Queries) GetTransactionByRowHash(ctx context.Context, rowHash string) (
 	return i, err
 }
 
+const getTransactionWithEnrichment = `-- name: GetTransactionWithEnrichment :one
+SELECT 
+    t.id,
+    t.account_id,
+    a.name AS account_name,
+    t.posted_at,
+    t.amount_minor,
+    t.balance_minor,
+    t.raw_description,
+    t.txn_type,
+    t.counterparty_name,
+    t.counterparty_bank,
+    t.counterparty_account,
+    t.ref,
+    t.row_hash,
+    e.kind AS enrichment_kind,
+    e.category_id,
+    c.name AS category_name,
+    c.color AS category_color,
+    e.platform_id,
+    p.name AS platform_name,
+    e.merchant_id,
+    m.name AS merchant_name,
+    e.parent_transaction_id,
+    e.transfer_pair_id,
+    e.rule_id,
+    e.is_one_off,
+    e.is_manual
+FROM transactions t
+JOIN accounts a ON t.account_id = a.id
+LEFT JOIN enrichments e ON t.id = e.transaction_id
+LEFT JOIN categories c ON e.category_id = c.id
+LEFT JOIN platforms p ON e.platform_id = p.id
+LEFT JOIN merchants m ON e.merchant_id = m.id
+WHERE t.id = ? LIMIT 1
+`
+
+type GetTransactionWithEnrichmentRow struct {
+	ID                  int64          `json:"id"`
+	AccountID           int64          `json:"account_id"`
+	AccountName         string         `json:"account_name"`
+	PostedAt            string         `json:"posted_at"`
+	AmountMinor         int64          `json:"amount_minor"`
+	BalanceMinor        int64          `json:"balance_minor"`
+	RawDescription      string         `json:"raw_description"`
+	TxnType             string         `json:"txn_type"`
+	CounterpartyName    string         `json:"counterparty_name"`
+	CounterpartyBank    string         `json:"counterparty_bank"`
+	CounterpartyAccount string         `json:"counterparty_account"`
+	Ref                 string         `json:"ref"`
+	RowHash             string         `json:"row_hash"`
+	EnrichmentKind      sql.NullString `json:"enrichment_kind"`
+	CategoryID          sql.NullInt64  `json:"category_id"`
+	CategoryName        sql.NullString `json:"category_name"`
+	CategoryColor       sql.NullString `json:"category_color"`
+	PlatformID          sql.NullInt64  `json:"platform_id"`
+	PlatformName        sql.NullString `json:"platform_name"`
+	MerchantID          sql.NullInt64  `json:"merchant_id"`
+	MerchantName        sql.NullString `json:"merchant_name"`
+	ParentTransactionID sql.NullInt64  `json:"parent_transaction_id"`
+	TransferPairID      sql.NullString `json:"transfer_pair_id"`
+	RuleID              sql.NullInt64  `json:"rule_id"`
+	IsOneOff            sql.NullInt64  `json:"is_one_off"`
+	IsManual            sql.NullInt64  `json:"is_manual"`
+}
+
+func (q *Queries) GetTransactionWithEnrichment(ctx context.Context, id int64) (GetTransactionWithEnrichmentRow, error) {
+	row := q.db.QueryRowContext(ctx, getTransactionWithEnrichment, id)
+	var i GetTransactionWithEnrichmentRow
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.AccountName,
+		&i.PostedAt,
+		&i.AmountMinor,
+		&i.BalanceMinor,
+		&i.RawDescription,
+		&i.TxnType,
+		&i.CounterpartyName,
+		&i.CounterpartyBank,
+		&i.CounterpartyAccount,
+		&i.Ref,
+		&i.RowHash,
+		&i.EnrichmentKind,
+		&i.CategoryID,
+		&i.CategoryName,
+		&i.CategoryColor,
+		&i.PlatformID,
+		&i.PlatformName,
+		&i.MerchantID,
+		&i.MerchantName,
+		&i.ParentTransactionID,
+		&i.TransferPairID,
+		&i.RuleID,
+		&i.IsOneOff,
+		&i.IsManual,
+	)
+	return i, err
+}
+
 const insertTransaction = `-- name: InsertTransaction :execrows
 INSERT INTO transactions (
     account_id, import_id, posted_at, amount_minor, balance_minor,
@@ -118,6 +219,48 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listAllTransactions = `-- name: ListAllTransactions :many
+SELECT id, account_id, import_id, posted_at, amount_minor, balance_minor, raw_description, txn_type, counterparty_name, counterparty_bank, counterparty_account, ref, row_hash FROM transactions
+ORDER BY posted_at ASC, id ASC
+`
+
+func (q *Queries) ListAllTransactions(ctx context.Context) ([]Transaction, error) {
+	rows, err := q.db.QueryContext(ctx, listAllTransactions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Transaction{}
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.ImportID,
+			&i.PostedAt,
+			&i.AmountMinor,
+			&i.BalanceMinor,
+			&i.RawDescription,
+			&i.TxnType,
+			&i.CounterpartyName,
+			&i.CounterpartyBank,
+			&i.CounterpartyAccount,
+			&i.Ref,
+			&i.RowHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTransactionsByAccount = `-- name: ListTransactionsByAccount :many
@@ -192,6 +335,122 @@ func (q *Queries) ListTransactionsByImport(ctx context.Context, importID int64) 
 			&i.CounterpartyAccount,
 			&i.Ref,
 			&i.RowHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTransactionsWithEnrichment = `-- name: ListTransactionsWithEnrichment :many
+SELECT 
+    t.id,
+    t.account_id,
+    a.name AS account_name,
+    t.posted_at,
+    t.amount_minor,
+    t.balance_minor,
+    t.raw_description,
+    t.txn_type,
+    t.counterparty_name,
+    t.counterparty_bank,
+    t.counterparty_account,
+    t.ref,
+    t.row_hash,
+    e.kind AS enrichment_kind,
+    e.category_id,
+    c.name AS category_name,
+    c.color AS category_color,
+    e.platform_id,
+    p.name AS platform_name,
+    e.merchant_id,
+    m.name AS merchant_name,
+    e.parent_transaction_id,
+    e.transfer_pair_id,
+    e.rule_id,
+    e.is_one_off,
+    e.is_manual
+FROM transactions t
+JOIN accounts a ON t.account_id = a.id
+LEFT JOIN enrichments e ON t.id = e.transaction_id
+LEFT JOIN categories c ON e.category_id = c.id
+LEFT JOIN platforms p ON e.platform_id = p.id
+LEFT JOIN merchants m ON e.merchant_id = m.id
+ORDER BY t.posted_at DESC, t.id DESC
+`
+
+type ListTransactionsWithEnrichmentRow struct {
+	ID                  int64          `json:"id"`
+	AccountID           int64          `json:"account_id"`
+	AccountName         string         `json:"account_name"`
+	PostedAt            string         `json:"posted_at"`
+	AmountMinor         int64          `json:"amount_minor"`
+	BalanceMinor        int64          `json:"balance_minor"`
+	RawDescription      string         `json:"raw_description"`
+	TxnType             string         `json:"txn_type"`
+	CounterpartyName    string         `json:"counterparty_name"`
+	CounterpartyBank    string         `json:"counterparty_bank"`
+	CounterpartyAccount string         `json:"counterparty_account"`
+	Ref                 string         `json:"ref"`
+	RowHash             string         `json:"row_hash"`
+	EnrichmentKind      sql.NullString `json:"enrichment_kind"`
+	CategoryID          sql.NullInt64  `json:"category_id"`
+	CategoryName        sql.NullString `json:"category_name"`
+	CategoryColor       sql.NullString `json:"category_color"`
+	PlatformID          sql.NullInt64  `json:"platform_id"`
+	PlatformName        sql.NullString `json:"platform_name"`
+	MerchantID          sql.NullInt64  `json:"merchant_id"`
+	MerchantName        sql.NullString `json:"merchant_name"`
+	ParentTransactionID sql.NullInt64  `json:"parent_transaction_id"`
+	TransferPairID      sql.NullString `json:"transfer_pair_id"`
+	RuleID              sql.NullInt64  `json:"rule_id"`
+	IsOneOff            sql.NullInt64  `json:"is_one_off"`
+	IsManual            sql.NullInt64  `json:"is_manual"`
+}
+
+func (q *Queries) ListTransactionsWithEnrichment(ctx context.Context) ([]ListTransactionsWithEnrichmentRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTransactionsWithEnrichment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTransactionsWithEnrichmentRow{}
+	for rows.Next() {
+		var i ListTransactionsWithEnrichmentRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.AccountName,
+			&i.PostedAt,
+			&i.AmountMinor,
+			&i.BalanceMinor,
+			&i.RawDescription,
+			&i.TxnType,
+			&i.CounterpartyName,
+			&i.CounterpartyBank,
+			&i.CounterpartyAccount,
+			&i.Ref,
+			&i.RowHash,
+			&i.EnrichmentKind,
+			&i.CategoryID,
+			&i.CategoryName,
+			&i.CategoryColor,
+			&i.PlatformID,
+			&i.PlatformName,
+			&i.MerchantID,
+			&i.MerchantName,
+			&i.ParentTransactionID,
+			&i.TransferPairID,
+			&i.RuleID,
+			&i.IsOneOff,
+			&i.IsManual,
 		); err != nil {
 			return nil, err
 		}

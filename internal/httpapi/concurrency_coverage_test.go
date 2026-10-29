@@ -89,51 +89,58 @@ func TestChallenger_CompleteRouteCoverage(t *testing.T) {
 		assert.Equal(t, "application/json", rec.Result().Header.Get("Content-Type"))
 	})
 
-	// 4. GET /api/categories -> unimplemented -> HTTP 501
-	t.Run("GET /api/categories - Unimplemented (501)", func(t *testing.T) {
+	// 4. GET /api/categories -> implemented -> HTTP 200
+	t.Run("GET /api/categories - Implemented (200)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/categories", nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 	})
 
-	// 5. GET /api/rules -> unimplemented -> HTTP 501
-	t.Run("GET /api/rules - Unimplemented (501)", func(t *testing.T) {
+	// 5. GET /api/rules -> implemented -> HTTP 200
+	t.Run("GET /api/rules - Implemented (200)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/rules", nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 	})
 
-	// 6. POST /api/rules -> unimplemented -> HTTP 501
-	t.Run("POST /api/rules - Unimplemented (501)", func(t *testing.T) {
+	// 6. POST /api/rules -> invalid payload -> HTTP 400
+	t.Run("POST /api/rules - Validation (400)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/rules", strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		assert.Equal(t, http.StatusBadRequest, rec.Result().StatusCode)
 	})
 
-	// 7. GET /api/transactions -> unimplemented -> HTTP 501
-	t.Run("GET /api/transactions - Unimplemented (501)", func(t *testing.T) {
+	// 7. GET /api/transactions -> implemented -> HTTP 200
+	t.Run("GET /api/transactions - Implemented (200)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/transactions", nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 	})
 
-	// 8. PATCH /api/transactions/{id} -> unimplemented -> HTTP 501
-	t.Run("PATCH /api/transactions/{id} - Unimplemented (501)", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPatch, "/api/transactions/42", strings.NewReader(`{}`))
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		rig.router.ServeHTTP(rec, req)
+	// 8. PATCH /api/transactions/{id} -> implemented -> HTTP 200 / 404
+	t.Run("PATCH /api/transactions/{id} - Implemented (200 / 404)", func(t *testing.T) {
+		// Non-existent transaction -> 404
+		reqNotFound := httptest.NewRequest(http.MethodPatch, "/api/transactions/999999", strings.NewReader(`{"category_id":1}`))
+		reqNotFound.Header.Set("Content-Type", "application/json")
+		recNotFound := httptest.NewRecorder()
+		rig.router.ServeHTTP(recNotFound, reqNotFound)
+		assert.Equal(t, http.StatusNotFound, recNotFound.Result().StatusCode)
 
-		assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+		// Existing transaction 42 (imported in step 1) -> 200
+		reqOk := httptest.NewRequest(http.MethodPatch, "/api/transactions/42", strings.NewReader(`{"category_id":1}`))
+		reqOk.Header.Set("Content-Type", "application/json")
+		recOk := httptest.NewRecorder()
+		rig.router.ServeHTTP(recOk, reqOk)
+		assert.Equal(t, http.StatusOK, recOk.Result().StatusCode)
 	})
 
 	// 9. GET /api/breakdown -> unimplemented -> HTTP 501

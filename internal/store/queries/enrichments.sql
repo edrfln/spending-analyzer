@@ -2,6 +2,9 @@
 SELECT * FROM enrichments
 WHERE transaction_id = ? LIMIT 1;
 
+-- name: ListAllEnrichments :many
+SELECT * FROM enrichments;
+
 -- name: UpsertEnrichment :one
 INSERT INTO enrichments (
     transaction_id, kind, category_id, platform_id, merchant_id,
