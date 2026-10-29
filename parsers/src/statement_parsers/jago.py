@@ -38,7 +38,9 @@ def parse_jago(pdf_path: str) -> StatementOutput:
     period_start: str | None = None
     period_end: str | None = None
     opening_balance: int = 0
+    opening_balance_found: bool = False
     closing_balance: int = 0
+    closing_balance_found: bool = False
 
     with pdfplumber.open(pdf_path) as pdf:
         total_pages = len(pdf.pages)
@@ -52,6 +54,16 @@ def parse_jago(pdf_path: str) -> StatementOutput:
         name_match = re.search(r"Nama\s*Kantong\s*[:]\s*([^\n\r]+)", first_page_text, re.IGNORECASE)
         if name_match:
             account_name = name_match.group(1).strip()
+
+        bal_match = re.search(r"Saldo\s*Awal\s*[:]?\s*([0-9.,+\-]+)", first_page_text, re.IGNORECASE)
+        if bal_match:
+            opening_balance = parse_amount(bal_match.group(1))
+            opening_balance_found = True
+
+        bal_end_match = re.search(r"Saldo\s*Akhir\s*[:]?\s*([0-9.,+\-]+)", first_page_text, re.IGNORECASE)
+        if bal_end_match:
+            closing_balance = parse_amount(bal_end_match.group(1))
+            closing_balance_found = True
 
         row_counter = 0
 
@@ -123,14 +135,18 @@ def parse_jago(pdf_path: str) -> StatementOutput:
                 line_text = " ".join(w["text"] for w in line)
 
                 # Skip header/footer lines
-                if any(hdr in line_text.lower() for hdr in ["tanggal & waktu", "rincian transaksi", "sumber/tujuan", "kantong utama", "halaman", "page"]):
+                if any(hdr in line_text.lower() for hdr in ["saldo awal", "saldo akhir", "tanggal & waktu", "rincian transaksi", "sumber/tujuan", "kantong utama", "halaman", "page"]):
                     # Check for opening/closing balance metadata if present
-                    bal_match = re.search(r"Saldo\s*Awal\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
-                    if bal_match:
-                        opening_balance = parse_amount(bal_match.group(1))
-                    bal_end_match = re.search(r"Saldo\s*Akhir\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
-                    if bal_end_match:
-                        closing_balance = parse_amount(bal_end_match.group(1))
+                    if not opening_balance_found:
+                        bal_match = re.search(r"Saldo\s*Awal\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
+                        if bal_match:
+                            opening_balance = parse_amount(bal_match.group(1))
+                            opening_balance_found = True
+                    if not closing_balance_found:
+                        bal_end_match = re.search(r"Saldo\s*Akhir\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
+                        if bal_end_match:
+                            closing_balance = parse_amount(bal_end_match.group(1))
+                            closing_balance_found = True
                     continue
 
                 # Check if this line starts a new transaction
@@ -195,14 +211,17 @@ def parse_jago(pdf_path: str) -> StatementOutput:
             flush_txn()
 
     # Enforce mandatory running balance check
-    check_running_balance(raw_rows_for_balance)
+    check_running_balance(
+        raw_rows_for_balance,
+        initial_balance=opening_balance if opening_balance_found else None,
+    )
 
     if transactions:
         period_start = transactions[0].posted_at
         period_end = transactions[-1].posted_at
-        if opening_balance == 0:
+        if not opening_balance_found:
             opening_balance = transactions[0].balance - transactions[0].amount
-        if closing_balance == 0:
+        if not closing_balance_found:
             closing_balance = transactions[-1].balance
     else:
         period_start = format_wib(datetime.now(WIB))

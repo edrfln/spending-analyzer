@@ -91,12 +91,10 @@ func Parse(ctx context.Context, parsersDir, filePath, bank string) (*domain.Pars
 		}
 
 		// Go re-validation of running balance
-		if raw.OpeningBalance != 0 || i > 0 {
-			expected := currentBal + t.Amount
-			if expected != t.Balance {
-				return nil, fmt.Errorf("%w: Go re-validation failed on row %d: prev (%d) + amount (%d) != balance (%d)",
-					ErrBalanceCheckFailed, i+1, currentBal, t.Amount, t.Balance)
-			}
+		expected := currentBal + t.Amount
+		if expected != t.Balance {
+			return nil, fmt.Errorf("%w: Go re-validation failed on row %d: prev (%d) + amount (%d) != balance (%d)",
+				ErrBalanceCheckFailed, i+1, currentBal, t.Amount, t.Balance)
 		}
 		currentBal = t.Balance
 

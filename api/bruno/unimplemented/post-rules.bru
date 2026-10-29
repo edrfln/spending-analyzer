@@ -1,0 +1,29 @@
+meta {
+  name: Create Rule (501)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/rules
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "category_id": 1,
+    "pattern": "GoFood",
+    "priority": 10
+  }
+}
+
+assert {
+  res.status: eq 501
+}
+
+tests {
+  test("Create Rule endpoint is unimplemented in Phase 4 (HTTP 501)", function() {
+    expect(res.getStatus()).to.equal(501);
+  });
+}

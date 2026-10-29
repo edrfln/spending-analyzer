@@ -1,0 +1,26 @@
+meta {
+  name: List Categories (501)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/categories
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 501
+}
+
+tests {
+  test("Categories endpoint is unimplemented in Phase 4 (HTTP 501)", function() {
+    expect(res.getStatus()).to.equal(501);
+  });
+}
+
+docs {
+  # List Categories
+  Asserts HTTP 501 Not Implemented via `gen.Unimplemented`.
+}

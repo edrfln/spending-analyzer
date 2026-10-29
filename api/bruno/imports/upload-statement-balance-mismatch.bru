@@ -1,0 +1,53 @@
+meta {
+  name: Upload Statement (Balance Mismatch - 422)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/imports
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  file: @file(../../testdata/blu_sept_2026_tampered.csv)
+  ~account_id: 1
+}
+
+assert {
+  res.status: eq 422
+  res.headers['content-type']: contains application/json
+  res.body.error: eq balance_mismatch
+  res.body.page: eq 1
+  res.body.row: eq 10
+  res.body.previous_balance: eq 1872741560
+  res.body.amount: eq -9999999900
+  res.body.expected_balance: eq -8127258340
+  res.body.actual_balance: eq 1572741560
+}
+
+tests {
+  test("Balance check failure returns HTTP 422 with BalanceMismatchError schema", function() {
+    expect(res.getStatus()).to.equal(422);
+    const body = res.getBody();
+    expect(body.error).to.equal('balance_mismatch');
+    expect(body.page).to.equal(1);
+    expect(body.row).to.equal(10);
+    expect(body.previous_balance).to.equal(1872741560);
+    expect(body.amount).to.equal(-9999999900);
+    expect(body.expected_balance).to.equal(-8127258340);
+    expect(body.actual_balance).to.equal(1572741560);
+    expect(body.expected_balance).to.not.equal(body.actual_balance);
+  });
+}
+
+docs {
+  # Upload Statement (Balance Mismatch - 422)
+  Uploads a tampered Blu statement where transaction row 10 amount is corrupted to `-99999999`.
+  
+  - **Endpoint**: `POST /api/imports`
+  - **Expected Status**: `422 Unprocessable Entity`
+  - **Response Schema**: `gen.BalanceMismatchError`
+  - **Guarantee**: Zero transactions or imports written to DB; upload file not saved to uploads directory.
+}

@@ -61,6 +61,22 @@ def test_seabank_tamper_balance():
     assert err.expected_balance == 350000000
 
 
+def test_seabank_tamper_row1_zero_balance():
+    # Tampering Row 1 with initial_balance=0 must fail on Row 1
+    tampered_rows = [
+        {"amount": 100000000, "balance": 200000000, "page": 1, "row": 1},
+    ]
+    with pytest.raises(BalanceCheckError) as exc_info:
+        check_running_balance(tampered_rows, initial_balance=0)
+
+    err = exc_info.value
+    assert err.row == 1
+    assert err.page == 1
+    assert err.prev_balance == 0
+    assert err.expected_balance == 100000000
+    assert err.actual_balance == 200000000
+
+
 def test_seabank_private():
     private_files = list(glob.glob(str(GOLDEN_DIR / "private" / "*seabank*.pdf")))
     for pf in private_files:

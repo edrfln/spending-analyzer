@@ -1,0 +1,57 @@
+meta {
+  name: Upload Statement (Happy Path)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/imports
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  file: @file(../../testdata/blu_sept_2026.csv)
+  ~account_id: 1
+}
+
+assert {
+  res.status: eq 201
+  res.headers['content-type']: contains application/json
+  res.body.id: isDefined
+  res.body.account_id: eq 1
+  res.body.provider: eq blu
+  res.body.file_hash: isDefined
+  res.body.total_rows: eq 82
+  res.body.added_rows: gte 0
+  res.body.skipped_rows: gte 0
+}
+
+tests {
+  test("Successful statement upload returns 201 with ImportResult", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body).to.have.property('id');
+    expect(body.account_id).to.equal(1);
+    expect(body.provider).to.equal('blu');
+    expect(body.total_rows).to.equal(82);
+    expect(body.added_rows + body.skipped_rows).to.equal(body.total_rows);
+    expect(body).to.have.property('file_hash');
+    expect(body).to.have.property('period_start');
+    expect(body).to.have.property('period_end');
+    expect(body).to.have.property('opening_balance');
+    expect(body).to.have.property('closing_balance');
+    expect(body).to.have.property('imported_at');
+  });
+}
+
+docs {
+  # Upload Statement (Happy Path)
+  Uploads a valid Blu CSV statement (`testdata/blu_sept_2026.csv`).
+  
+  - **Endpoint**: `POST /api/imports`
+  - **Content-Type**: `multipart/form-data` (boundary generated automatically)
+  - **Form Field**: `file` (binary)
+  - **Expected Status**: `201 Created`
+  - **Response Schema**: `gen.ImportResult`
+}

@@ -12,8 +12,8 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 | **Phase 1** | Project Skeleton, Config & Healthz | Completed | `phase-1-skeleton` | [`2fb70e4`](../cmd/server/main.go) |
 | **Phase 2** | Statement Parsers (Blu CSV, Jago/SeaBank PDF, Balance Checks) | Completed | `phase-2-parsers` | [`f6dde74`](../internal/ingest/blu/parser.go) |
 | **Phase 3** | Database, Embedded Migrations, Seed & sqlc | Completed | `phase-3-database` | Pending |
-| **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | **Next Up** | `phase-4-imports` | Pending |
-| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Planned | `phase-5-enrichment` | Pending |
+| **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | Completed | `phase-4-imports` | Pending |
+| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | **Next Up** | `phase-5-enrichment` | Pending |
 | **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Planned | `phase-6-reports` | Pending |
 | **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | Planned | `phase-7-frontend` | Pending |
 | **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Planned | `phase-8-ops` | Pending |
@@ -98,29 +98,29 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 ---
 
 ### Phase 4: Import Pipeline & API
-- [ ] Write OpenAPI specification (`api/openapi.yaml`):
-  - [ ] `POST /api/imports` (multipart file upload)
-  - [ ] `GET /api/imports` (import history)
-  - [ ] `GET /api/accounts` (accounts with tracked flag and last imported date)
-  - [ ] `GET /api/transactions` (paginated, filtered)
-  - [ ] `PATCH /api/transactions/{id}`
-  - [ ] `GET/POST /api/rules`
-  - [ ] `GET /api/categories`
-  - [ ] `GET /api/breakdown`
-  - [ ] `GET /api/not-counted`
-- [ ] Run `oapi-codegen` to generate Go chi-server and models
-- [ ] Importer service (`internal/ingest/`):
-  - [ ] Auto-detect file format (Blu CSV vs. Jago PDF vs. SeaBank PDF)
-  - [ ] Compute SHA-256 file hash and check if already imported
-  - [ ] Persist file to `data/uploads/<hash>`
-  - [ ] Parse and validate balance check
-  - [ ] Compute `row_hash = sha256(account_id | posted_at | amount_minor | balance_minor | ref or description)`
-  - [ ] Batch insert transactions with count of added vs. skipped rows
-- [ ] CLI subcommand: `spend import <file>` (`cmd/spend/main.go`)
-- [ ] Bruno API collection (`api/bruno/`) for manual & regression testing
-- [ ] **Verification**:
-  - [ ] Re-importing the same statement file returns 0 added rows
-  - [ ] Tampered file returns HTTP 422 with row details and stores nothing in DB
+- [x] Write OpenAPI specification (`api/openapi.yaml`):
+  - [x] `POST /api/imports` (multipart file upload)
+  - [x] `GET /api/imports` (import history)
+  - [x] `GET /api/accounts` (accounts with tracked flag and last imported date)
+  - [x] `GET /api/transactions` (paginated, filtered)
+  - [x] `PATCH /api/transactions/{id}`
+  - [x] `GET/POST /api/rules`
+  - [x] `GET /api/categories`
+  - [x] `GET /api/breakdown`
+  - [x] `GET /api/not-counted`
+- [x] Run `oapi-codegen` to generate Go chi-server and models
+- [x] Importer service (`internal/ingest/`):
+  - [x] Auto-detect file format (Blu CSV vs. Jago PDF vs. SeaBank PDF)
+  - [x] Compute SHA-256 file hash and check if already imported
+  - [x] Persist file to `data/uploads/<hash>`
+  - [x] Parse and validate balance check
+  - [x] Compute `row_hash = sha256(account_id | posted_at | amount_minor | balance_minor | ref or description)`
+  - [x] Batch insert transactions with count of added vs. skipped rows
+- [x] CLI subcommand: `spend import <file>` (`cmd/spend/main.go`)
+- [x] Bruno API collection (`api/bruno/`) for manual & regression testing
+- [x] **Verification**:
+  - [x] Re-importing the same statement file returns 0 added rows
+  - [x] Tampered file returns HTTP 422 with row details and stores nothing in DB
 
 ---
 

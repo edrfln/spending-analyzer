@@ -467,3 +467,67 @@ func TestQueries_EntityCRUD(t *testing.T) {
 	_, err = q.GetCategoryRuleByID(ctx, newRule.ID)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
+
+func TestQueries_ListAccountsWithLastImport(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(":memory:")
+	require.NoError(t, err)
+	defer s.Close()
+
+	q := s.Queries()
+
+	// Initial check: all 6 accounts returned, last_imported_at and imported_upto are nil
+	rows, err := q.ListAccountsWithLastImport(ctx)
+	require.NoError(t, err)
+	require.Len(t, rows, 6)
+
+	for _, r := range rows {
+		assert.Positive(t, r.ID)
+		assert.NotEmpty(t, r.Provider)
+		assert.Nil(t, r.LastImportedAt, "expected nil last_imported_at for unimported account %s", r.Provider)
+		assert.Nil(t, r.ImportedUpto, "expected nil imported_upto for unimported account %s", r.Provider)
+	}
+
+	// Create an import for blu (ID 1)
+	imp1, err := q.CreateImport(ctx, sqlc.CreateImportParams{
+		AccountID:      1,
+		FileHash:       "hash_blu_1",
+		PeriodStart:    sql.NullString{String: "2026-08-01", Valid: true},
+		PeriodEnd:      sql.NullString{String: "2026-08-31", Valid: true},
+		OpeningBalance: 10000000,
+		ClosingBalance: 9000000,
+	})
+	require.NoError(t, err)
+	assert.Positive(t, imp1.ID)
+
+	// Create a second, more recent import for blu
+	imp2, err := q.CreateImport(ctx, sqlc.CreateImportParams{
+		AccountID:      1,
+		FileHash:       "hash_blu_2",
+		PeriodStart:    sql.NullString{String: "2026-09-01", Valid: true},
+		PeriodEnd:      sql.NullString{String: "2026-09-30", Valid: true},
+		OpeningBalance: 9000000,
+		ClosingBalance: 8500000,
+	})
+	require.NoError(t, err)
+	assert.Positive(t, imp2.ID)
+
+	// Query accounts again
+	rowsAfter, err := q.ListAccountsWithLastImport(ctx)
+	require.NoError(t, err)
+	require.Len(t, rowsAfter, 6)
+
+	// Check Blu (index 0 / ID 1)
+	bluRow := rowsAfter[0]
+	assert.Equal(t, int64(1), bluRow.ID)
+	assert.Equal(t, "blu", bluRow.Provider)
+	assert.NotNil(t, bluRow.LastImportedAt)
+	assert.Equal(t, "2026-09-30", bluRow.ImportedUpto)
+
+	// Check Saqu (ID 5) still nil
+	saquRow := rowsAfter[4]
+	assert.Equal(t, int64(5), saquRow.ID)
+	assert.Equal(t, "saqu", saquRow.Provider)
+	assert.Nil(t, saquRow.LastImportedAt)
+	assert.Nil(t, saquRow.ImportedUpto)
+}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
@@ -126,6 +127,39 @@ func (s *Store) DB() *sql.DB {
 // Queries returns the sqlc Queries instance bound to this store.
 func (s *Store) Queries() *sqlc.Queries {
 	return s.queries
+}
+
+// WithTx executes fn within an atomic SQLite database transaction.
+// If fn returns an error or panics, the transaction is rolled back.
+// If fn returns nil, the transaction is committed.
+//
+// CRITICAL: Because Store operates with single-writer concurrency (SetMaxOpenConns(1)),
+// all queries inside fn MUST be executed via the provided *sqlc.Queries instance (q),
+// never via s.queries or s.db directly, to prevent connection pool deadlocks.
+func (s *Store) WithTx(ctx context.Context, fn func(q *sqlc.Queries) error) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("beginning transaction: %w", err)
+	}
+
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		} else if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	q := s.queries.WithTx(tx)
+	if err = fn(q); err != nil {
+		return err
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("committing transaction: %w", err)
+	}
+	return nil
 }
 
 // Close closes the underlying database connection.

@@ -33,7 +33,9 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
     statement_year: int = datetime.now().year
 
     opening_balance: int = 0
+    opening_balance_found: bool = False
     closing_balance: int = 0
+    closing_balance_found: bool = False
     total_keluar: int = 0
     total_masuk: int = 0
 
@@ -66,10 +68,12 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
         saldo_awal_match = re.search(r"Saldo\s*Awal\s*[:]?\s*([0-9.,+\-]+)", first_page_text, re.IGNORECASE)
         if saldo_awal_match:
             opening_balance = parse_amount(saldo_awal_match.group(1))
+            opening_balance_found = True
 
         saldo_akhir_match = re.search(r"Saldo\s*Akhir\s*[:]?\s*([0-9.,+\-]+)", first_page_text, re.IGNORECASE)
         if saldo_akhir_match:
             closing_balance = parse_amount(saldo_akhir_match.group(1))
+            closing_balance_found = True
 
         keluar_match = re.search(r"(?:Transaksi\s*Keluar|Total\s*Keluar)\s*[:]?\s*([0-9.,+\-]+)", first_page_text, re.IGNORECASE)
         if keluar_match:
@@ -135,7 +139,17 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
             for line in lines:
                 line_text = " ".join(w["text"] for w in line)
 
-                if any(hdr in line_text.lower() for hdr in ["saldo akhir", "transaksi masuk", "transaksi keluar", "rekening koran", "halaman", "page"]):
+                if any(hdr in line_text.lower() for hdr in ["saldo awal", "saldo akhir", "transaksi masuk", "transaksi keluar", "rekening koran", "halaman", "page"]):
+                    if not opening_balance_found:
+                        sa_m = re.search(r"Saldo\s*Awal\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
+                        if sa_m:
+                            opening_balance = parse_amount(sa_m.group(1))
+                            opening_balance_found = True
+                    if not closing_balance_found:
+                        se_m = re.search(r"Saldo\s*Akhir\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
+                        if se_m:
+                            closing_balance = parse_amount(se_m.group(1))
+                            closing_balance_found = True
                     continue
 
                 first_word = line[0]
@@ -187,14 +201,17 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
             flush_txn()
 
     # Mandatory running balance check
-    check_running_balance(raw_rows_for_balance, initial_balance=opening_balance if opening_balance != 0 else None)
+    check_running_balance(
+        raw_rows_for_balance,
+        initial_balance=opening_balance if opening_balance_found else None,
+    )
 
     if transactions:
         p_start = format_wib(period_start_dt) if period_start_dt else transactions[0].posted_at
         p_end = format_wib(period_end_dt) if period_end_dt else transactions[-1].posted_at
-        if opening_balance == 0:
+        if not opening_balance_found:
             opening_balance = transactions[0].balance - transactions[0].amount
-        if closing_balance == 0:
+        if not closing_balance_found:
             closing_balance = transactions[-1].balance
     else:
         p_start = format_wib(period_start_dt) if period_start_dt else format_wib(datetime.now(WIB))

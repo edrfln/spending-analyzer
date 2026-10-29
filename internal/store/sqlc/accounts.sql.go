@@ -135,6 +135,68 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 	return items, nil
 }
 
+const listAccountsWithLastImport = `-- name: ListAccountsWithLastImport :many
+SELECT
+    a.id,
+    a.provider,
+    a.account_no,
+    a.name,
+    a.kind,
+    a.is_own,
+    a.tracked,
+    MAX(i.imported_at) AS last_imported_at,
+    MAX(i.period_end) AS imported_upto
+FROM accounts a
+LEFT JOIN imports i ON a.id = i.account_id
+GROUP BY a.id
+ORDER BY a.id ASC
+`
+
+type ListAccountsWithLastImportRow struct {
+	ID             int64       `json:"id"`
+	Provider       string      `json:"provider"`
+	AccountNo      string      `json:"account_no"`
+	Name           string      `json:"name"`
+	Kind           string      `json:"kind"`
+	IsOwn          int64       `json:"is_own"`
+	Tracked        int64       `json:"tracked"`
+	LastImportedAt interface{} `json:"last_imported_at"`
+	ImportedUpto   interface{} `json:"imported_upto"`
+}
+
+func (q *Queries) ListAccountsWithLastImport(ctx context.Context) ([]ListAccountsWithLastImportRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountsWithLastImport)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountsWithLastImportRow{}
+	for rows.Next() {
+		var i ListAccountsWithLastImportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Provider,
+			&i.AccountNo,
+			&i.Name,
+			&i.Kind,
+			&i.IsOwn,
+			&i.Tracked,
+			&i.LastImportedAt,
+			&i.ImportedUpto,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateAccount = `-- name: UpdateAccount :one
 UPDATE accounts
 SET provider = ?,

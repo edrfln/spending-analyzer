@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/edrfln/spending-analyzer/internal/store"
+	"github.com/edrfln/spending-analyzer/internal/store/sqlc"
 )
 
 func TestOpen_InMemory(t *testing.T) {
@@ -365,4 +368,71 @@ func TestStore_New_Alias(t *testing.T) {
 	require.NotNil(t, s)
 	assert.NotNil(t, s.DB())
 	require.NoError(t, s.Close())
+}
+
+func TestStore_WithTx(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(":memory:")
+	require.NoError(t, err)
+	defer s.Close()
+
+	// 1. Commit on nil error
+	err = s.WithTx(ctx, func(q *sqlc.Queries) error {
+		_, err := q.CreateAccount(ctx, sqlc.CreateAccountParams{
+			Provider:  "test_tx_commit",
+			AccountNo: "111",
+			Name:      "Test Commit",
+			Kind:      "bank",
+			IsOwn:     1,
+			Tracked:   1,
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	acc, err := s.Queries().GetAccountByProvider(ctx, "test_tx_commit")
+	require.NoError(t, err)
+	assert.Equal(t, "test_tx_commit", acc.Provider)
+
+	// 2. Rollback on error
+	err = s.WithTx(ctx, func(q *sqlc.Queries) error {
+		_, err := q.CreateAccount(ctx, sqlc.CreateAccountParams{
+			Provider:  "test_tx_rollback",
+			AccountNo: "222",
+			Name:      "Test Rollback",
+			Kind:      "bank",
+			IsOwn:     1,
+			Tracked:   1,
+		})
+		require.NoError(t, err)
+		return fmt.Errorf("simulated rollback error")
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "simulated rollback error")
+
+	_, err = s.Queries().GetAccountByProvider(ctx, "test_tx_rollback")
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	// 3. Rollback on panic & unlock connection
+	assert.Panics(t, func() {
+		_ = s.WithTx(ctx, func(q *sqlc.Queries) error {
+			_, _ = q.CreateAccount(ctx, sqlc.CreateAccountParams{
+				Provider:  "test_tx_panic",
+				AccountNo: "333",
+				Name:      "Test Panic",
+				Kind:      "bank",
+				IsOwn:     1,
+				Tracked:   1,
+			})
+			panic("unexpected boom")
+		})
+	})
+
+	_, err = s.Queries().GetAccountByProvider(ctx, "test_tx_panic")
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	// Verify connection is usable and not deadlocked
+	count, err := s.Queries().ListAccounts(ctx)
+	require.NoError(t, err)
+	assert.NotEmpty(t, count)
 }
