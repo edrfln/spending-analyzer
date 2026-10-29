@@ -1,0 +1,32 @@
+meta {
+  name: List Transactions
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/transactions?limit=20
+  body: none
+  auth: inherit
+}
+
+params:query {
+  limit: 20
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+tests {
+  test("List Transactions returns 200 OK with items", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().items).to.be.an("array");
+  });
+}
+
+docs {
+  # List Transactions
+  Lists transactions with enrichments, supporting filtering by dates, kind, account, search query, and cursor pagination.
+}

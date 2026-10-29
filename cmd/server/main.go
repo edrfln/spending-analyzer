@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/edrfln/spending-analyzer/internal/config"
+	"github.com/edrfln/spending-analyzer/internal/enrich"
 	"github.com/edrfln/spending-analyzer/internal/httpapi"
 	"github.com/edrfln/spending-analyzer/internal/ingest"
 	"github.com/edrfln/spending-analyzer/internal/store"
@@ -59,8 +60,9 @@ func main() {
 		ingest.WithParsersDir("parsers"),
 	)
 
-	// 3. Initialize HTTP Server Handler & Chi Router
-	apiServer := httpapi.NewServer(st, ingestSvc, logger)
+	// 3. Initialize Enrichment Pipeline & HTTP Server Handler
+	enrichPipeline := enrich.NewPipeline(st, nil, cfg.OwnerNames)
+	apiServer := httpapi.NewServer(st, ingestSvc, logger, httpapi.WithEnrichPipeline(enrichPipeline))
 	router := httpapi.NewRouter(httpapi.ServerConfig{
 		Logger: logger,
 		Server: apiServer,

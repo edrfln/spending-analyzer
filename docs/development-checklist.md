@@ -12,9 +12,9 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 | **Phase 1** | Project Skeleton, Config & Healthz | Completed | `phase-1-skeleton` | [`2fb70e4`](../cmd/server/main.go) |
 | **Phase 2** | Statement Parsers (Blu CSV, Jago/SeaBank PDF, Balance Checks) | Completed | `phase-2-parsers` | [`f6dde74`](../internal/ingest/blu/parser.go) |
 | **Phase 3** | Database, Embedded Migrations, Seed & sqlc | Completed | `phase-3-database` | Pending |
-| **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | Completed | `phase-4-imports` | Pending |
-| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | **Next Up** | `phase-5-enrichment` | Pending |
-| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Planned | `phase-6-reports` | Pending |
+| **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | Completed | `phase-4-imports` | [`6bdcd62`](../cmd/spend/main.go) |
+| **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Completed | `phase-5-enrichment` | Pending |
+| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | **Next Up** | `phase-6-reports` | Pending |
 | **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | Planned | `phase-7-frontend` | Pending |
 | **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Planned | `phase-8-ops` | Pending |
 
@@ -125,24 +125,24 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 ---
 
 ### Phase 5: Enrichment Pipeline & Self-Transfer Matching
-- [ ] Implement Enrichment Pipeline (`internal/enrich/`):
-  1. **Self-transfer detection**: Counterparty name $\in$ `OWNER_NAMES` or counterparty account $\in$ own accounts $\to$ `untracked_transfer`
-  2. **Transfer pair matching**: Outgoing self-transfer on tracked account $\leftrightarrow$ incoming row on target account (same amount, 0–2 days apart) $\to$ both marked `internal_transfer` with shared `transfer_pair_id`
-  3. **Savings classification**: bluSaving autodebit/withdrawals $\to$ `internal_transfer` (category Savings)
-  4. **Fee folding**: "Biaya" with matching ref $\to$ `fee`, linking `parent_transaction_id`
-  5. **Cashback, Interest, Tax**: Flagged to dedicated kinds (excluded from spending)
-  6. **Debt payments**: SpayLater, Indodana $\to$ `spend` (category PayLater)
-  7. **Sign resolution**: Remaining negative $\to$ `spend`; positive $\to$ `income`
-  8. **Rule-based Categorization**: Priority-ordered matching; GO-FOOD merchant extraction; fallback to Uncategorized
-- [ ] Endpoints for manual overrides:
-  - [ ] `PATCH /api/transactions/{id}` (updates category, platform, merchant, one-off, `is_manual=true`, optional `save_rule`)
-  - [ ] `POST /api/rules` (adds rule and triggers recompute of non-manual transactions)
-  - [ ] CLI subcommand: `spend recompute`
-- [ ] **Verification**:
-  - [ ] Blu + SeaBank Sept transfers on 1 Sep pair up automatically
-  - [ ] Blu Sept real spending is $\approx$ Rp7.2M (instead of raw Rp14.9M)
-  - [ ] Uncategorized rate $< 5\%$ with seed rules
-  - [ ] Table-driven tests for transfer matching pass (`match_test.go`)
+- [x] Implement Enrichment Pipeline (`internal/enrich/`):
+  - [x] **Self-transfer detection**: Counterparty name $\in$ `OWNER_NAMES` or counterparty account $\in$ own accounts $\to$ `untracked_transfer`
+  - [x] **Transfer pair matching**: Outgoing self-transfer on tracked account $\leftrightarrow$ incoming row on target account (same amount, 0–2 days apart) $\to$ both marked `internal_transfer` with shared `transfer_pair_id`
+  - [x] **Savings classification**: bluSaving autodebit/withdrawals $\to$ `internal_transfer` (category Savings)
+  - [x] **Fee folding**: "Biaya" with matching ref $\to$ `fee`, linking `parent_transaction_id`
+  - [x] **Cashback, Interest, Tax**: Flagged to dedicated kinds (excluded from spending)
+  - [x] **Debt payments**: SpayLater, Indodana $\to$ `spend` (category PayLater)
+  - [x] **Sign resolution**: Remaining negative $\to$ `spend`; positive $\to$ `income`
+  - [x] **Rule-based Categorization**: Priority-ordered matching; GO-FOOD merchant extraction; fallback to Uncategorized
+- [x] Endpoints for manual overrides:
+  - [x] `PATCH /api/transactions/{id}` (updates category, platform, merchant, one-off, `is_manual=true`, optional `save_rule`)
+  - [x] `POST /api/rules` (adds rule and triggers recompute of non-manual transactions)
+  - [x] CLI subcommand: `spend recompute`
+- [x] **Verification**:
+  - [x] Blu + SeaBank Sept transfers on 1 Sep pair up automatically
+  - [x] Blu Sept real spending is $\approx$ Rp7.2M (instead of raw Rp14.9M)
+  - [x] Uncategorized rate $< 5\%$ with seed rules (0% achieved)
+  - [x] Table-driven tests for transfer matching pass (`match_test.go`)
 
 ---
 

@@ -28,6 +28,82 @@ SELECT * FROM transactions
 WHERE import_id = ?
 ORDER BY posted_at ASC, id ASC;
 
+-- name: ListAllTransactions :many
+SELECT * FROM transactions
+ORDER BY posted_at ASC, id ASC;
+
+-- name: GetTransactionWithEnrichment :one
+SELECT 
+    t.id,
+    t.account_id,
+    a.name AS account_name,
+    t.posted_at,
+    t.amount_minor,
+    t.balance_minor,
+    t.raw_description,
+    t.txn_type,
+    t.counterparty_name,
+    t.counterparty_bank,
+    t.counterparty_account,
+    t.ref,
+    t.row_hash,
+    e.kind AS enrichment_kind,
+    e.category_id,
+    c.name AS category_name,
+    c.color AS category_color,
+    e.platform_id,
+    p.name AS platform_name,
+    e.merchant_id,
+    m.name AS merchant_name,
+    e.parent_transaction_id,
+    e.transfer_pair_id,
+    e.rule_id,
+    e.is_one_off,
+    e.is_manual
+FROM transactions t
+JOIN accounts a ON t.account_id = a.id
+LEFT JOIN enrichments e ON t.id = e.transaction_id
+LEFT JOIN categories c ON e.category_id = c.id
+LEFT JOIN platforms p ON e.platform_id = p.id
+LEFT JOIN merchants m ON e.merchant_id = m.id
+WHERE t.id = ? LIMIT 1;
+
+-- name: ListTransactionsWithEnrichment :many
+SELECT 
+    t.id,
+    t.account_id,
+    a.name AS account_name,
+    t.posted_at,
+    t.amount_minor,
+    t.balance_minor,
+    t.raw_description,
+    t.txn_type,
+    t.counterparty_name,
+    t.counterparty_bank,
+    t.counterparty_account,
+    t.ref,
+    t.row_hash,
+    e.kind AS enrichment_kind,
+    e.category_id,
+    c.name AS category_name,
+    c.color AS category_color,
+    e.platform_id,
+    p.name AS platform_name,
+    e.merchant_id,
+    m.name AS merchant_name,
+    e.parent_transaction_id,
+    e.transfer_pair_id,
+    e.rule_id,
+    e.is_one_off,
+    e.is_manual
+FROM transactions t
+JOIN accounts a ON t.account_id = a.id
+LEFT JOIN enrichments e ON t.id = e.transaction_id
+LEFT JOIN categories c ON e.category_id = c.id
+LEFT JOIN platforms p ON e.platform_id = p.id
+LEFT JOIN merchants m ON e.merchant_id = m.id
+ORDER BY t.posted_at DESC, t.id DESC;
+
 -- name: DeleteTransaction :exec
 DELETE FROM transactions
 WHERE id = ?;
