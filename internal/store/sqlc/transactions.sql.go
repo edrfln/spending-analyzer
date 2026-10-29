@@ -10,6 +10,29 @@ import (
 	"database/sql"
 )
 
+const countAllTransactions = `-- name: CountAllTransactions :one
+SELECT COUNT(*) FROM transactions
+`
+
+func (q *Queries) CountAllTransactions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAllTransactions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countTransactionsByImport = `-- name: CountTransactionsByImport :one
+SELECT COUNT(*) FROM transactions
+WHERE import_id = ?
+`
+
+func (q *Queries) CountTransactionsByImport(ctx context.Context, importID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTransactionsByImport, importID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteTransaction = `-- name: DeleteTransaction :exec
 DELETE FROM transactions
 WHERE id = ?

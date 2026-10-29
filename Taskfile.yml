@@ -47,6 +47,12 @@ tasks:
       - go build -o bin/server ./cmd/server
       - go build -o bin/spend ./cmd/spend
 
+  start:
+    desc: Build everything and run the server
+    deps: [build]
+    cmds:
+      - ./bin/server
+
   docker:
     desc: Build Docker container image
     cmds:

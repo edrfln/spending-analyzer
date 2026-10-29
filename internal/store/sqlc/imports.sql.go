@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const countImports = `-- name: CountImports :one
+SELECT COUNT(*) FROM imports
+`
+
+func (q *Queries) CountImports(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countImports)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createImport = `-- name: CreateImport :one
 INSERT INTO imports (
     account_id, file_hash, period_start, period_end, opening_balance, closing_balance
@@ -49,6 +60,15 @@ func (q *Queries) CreateImport(ctx context.Context, arg CreateImportParams) (Imp
 		&i.ImportedAt,
 	)
 	return i, err
+}
+
+const deleteAllImports = `-- name: DeleteAllImports :exec
+DELETE FROM imports
+`
+
+func (q *Queries) DeleteAllImports(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteAllImports)
+	return err
 }
 
 const deleteImport = `-- name: DeleteImport :exec

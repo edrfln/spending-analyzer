@@ -23,6 +23,9 @@ const (
 var (
 	ErrUnsupportedFormat = errors.New("unsupported statement format")
 	ErrEmptyFile         = errors.New("empty statement file")
+	ErrAccountMismatch   = errors.New("account does not match statement provider")
+	ErrParseFailed       = errors.New("statement parsing failed")
+	ErrResolveAccount    = errors.New("resolving account failed")
 )
 
 const (

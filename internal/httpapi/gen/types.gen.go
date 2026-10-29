@@ -219,6 +219,20 @@ type CreateCategoryRuleRequest struct {
 	Priority     *int    `json:"priority,omitempty"`
 }
 
+// DeleteImportResponse defines model for DeleteImportResponse.
+type DeleteImportResponse struct {
+	DeletedImportId          int64  `json:"deleted_import_id"`
+	DeletedTransactionsCount int    `json:"deleted_transactions_count"`
+	Message                  string `json:"message"`
+}
+
+// DeleteImportsResponse defines model for DeleteImportsResponse.
+type DeleteImportsResponse struct {
+	DeletedImportsCount      int    `json:"deleted_imports_count"`
+	DeletedTransactionsCount int    `json:"deleted_transactions_count"`
+	Message                  string `json:"message"`
+}
+
 // EnrichmentInfo defines model for EnrichmentInfo.
 type EnrichmentInfo struct {
 	CategoryColor *string `json:"category_color,omitempty"`

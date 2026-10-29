@@ -329,9 +329,20 @@ func TestChallenger_Idempotency_And_AccountOverride(t *testing.T) {
 	// Fresh rig for account override testing
 	overrideRig := setupTestRig(t)
 
-	// Explicit override to account 3 (SeaBank) via form field
-	overrideReq := createMultipartRequest(t, "/api/imports", "file", "blu_override.csv", data, map[string]string{
+	// A statement posted to an account of a different provider must be rejected
+	mismatchReq := createMultipartRequest(t, "/api/imports", "file", "blu_override.csv", data, map[string]string{
 		"account_id": "3",
+	})
+	mismatchRec := httptest.NewRecorder()
+	overrideRig.router.ServeHTTP(mismatchRec, mismatchReq)
+	require.Equal(t, http.StatusBadRequest, mismatchRec.Result().StatusCode)
+	var mismatchBody gen.ErrorResponse
+	require.NoError(t, json.NewDecoder(mismatchRec.Result().Body).Decode(&mismatchBody))
+	assert.Equal(t, "account_mismatch", mismatchBody.Error)
+
+	// Explicit matching account_id=1 (Blu) via form field is accepted
+	overrideReq := createMultipartRequest(t, "/api/imports", "file", "blu_override.csv", data, map[string]string{
+		"account_id": "1",
 	})
 	overrideRec := httptest.NewRecorder()
 	overrideRig.router.ServeHTTP(overrideRec, overrideReq)
@@ -339,12 +350,11 @@ func TestChallenger_Idempotency_And_AccountOverride(t *testing.T) {
 
 	var overrideRes gen.ImportResult
 	require.NoError(t, json.NewDecoder(overrideRec.Result().Body).Decode(&overrideRes))
-	assert.Equal(t, int64(3), overrideRes.AccountId, "Explicit account_id=3 must override sniffing")
-	assert.Equal(t, "SeaBank", overrideRes.AccountName)
+	assert.Equal(t, int64(1), overrideRes.AccountId)
 
 	var dbAccountID int64
 	require.NoError(t, overrideRig.store.DB().QueryRow("SELECT account_id FROM imports WHERE id = ?", overrideRes.Id).Scan(&dbAccountID))
-	assert.Equal(t, int64(3), dbAccountID, "Import row in DB must store overridden account_id")
+	assert.Equal(t, int64(1), dbAccountID, "Import row in DB must store the account_id")
 
 	// Step 4: Invalid Account ID handling
 	t.Run("InvalidAccountID_String_HTTP400", func(t *testing.T) {

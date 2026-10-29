@@ -139,7 +139,7 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 			if balErr, ok := AsBalanceError(err); ok {
 				return nil, balErr
 			}
-			return nil, fmt.Errorf("parsing blu csv: %w", err)
+			return nil, fmt.Errorf("%w: parsing blu csv: %w", ErrParseFailed, err)
 		}
 
 	case FormatJagoPDF, FormatSeaBankPDF:
@@ -161,7 +161,7 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 			if balErr, ok := AsBalanceError(err); ok {
 				return nil, balErr
 			}
-			return nil, fmt.Errorf("parsing pdf statement: %w", err)
+			return nil, fmt.Errorf("%w: parsing pdf statement: %w", ErrParseFailed, err)
 		}
 
 	default:
@@ -202,12 +202,16 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 	if accountID > 0 {
 		account, err = s.store.Queries().GetAccountByID(ctx, accountID)
 		if err != nil {
-			return nil, fmt.Errorf("resolving account ID %d: %w", accountID, err)
+			return nil, fmt.Errorf("%w: account ID %d: %w", ErrResolveAccount, accountID, err)
+		}
+		if stmt.AccountProvider != "" && !strings.EqualFold(account.Provider, stmt.AccountProvider) {
+			return nil, fmt.Errorf("%w: account %d is %q but statement is from %q",
+				ErrAccountMismatch, accountID, account.Provider, stmt.AccountProvider)
 		}
 	} else {
 		account, err = s.store.Queries().GetAccountByProvider(ctx, stmt.AccountProvider)
 		if err != nil {
-			return nil, fmt.Errorf("resolving account for provider %q: %w", stmt.AccountProvider, err)
+			return nil, fmt.Errorf("%w: provider %q: %w", ErrResolveAccount, stmt.AccountProvider, err)
 		}
 	}
 
@@ -216,6 +220,8 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 		return nil, fmt.Errorf("creating uploads directory: %w", err)
 	}
 	uploadPath := filepath.Join(s.uploadsDir, fileHash)
+	_, statErr := os.Stat(uploadPath)
+	uploadIsNew := errors.Is(statErr, os.ErrNotExist)
 	if err := os.WriteFile(uploadPath, data, 0644); err != nil {
 		return nil, fmt.Errorf("saving statement file to uploads: %w", err)
 	}
@@ -316,8 +322,11 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 	})
 
 	if err != nil {
-		// Clean up newly written upload file if DB transaction failed
-		_ = os.Remove(uploadPath)
+		// Clean up the upload only if this call created it; an existing file
+		// may belong to a previously committed import with the same hash.
+		if uploadIsNew {
+			_ = os.Remove(uploadPath)
+		}
 		return nil, err
 	}
 
@@ -328,7 +337,11 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 func (s *Service) ImportBytesWithAccountString(ctx context.Context, accountIDStr string, filename string, data []byte) (*IngestResult, error) {
 	var acctID int64
 	if trimmed := strings.TrimSpace(accountIDStr); trimmed != "" {
-		acctID, _ = strconv.ParseInt(trimmed, 10, 64)
+		id, err := strconv.ParseInt(trimmed, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("%w: invalid account ID %q", ErrResolveAccount, trimmed)
+		}
+		acctID = id
 	}
 	return s.ImportBytes(ctx, acctID, filename, data)
 }

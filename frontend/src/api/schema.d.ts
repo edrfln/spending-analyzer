@@ -16,7 +16,25 @@ export interface paths {
         put?: never;
         /** Upload and ingest statement */
         post: operations["postApiImports"];
-        delete?: never;
+        /** Delete all imported statements and associated transactions */
+        delete: operations["deleteApiImports"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a specific imported statement and its associated transactions */
+        delete: operations["deleteApiImportsId"];
         options?: never;
         head?: never;
         patch?: never;
@@ -376,6 +394,17 @@ export interface components {
             total_minor: number;
             items: components["schemas"]["NotCountedItem"][];
         };
+        DeleteImportResponse: {
+            /** Format: int64 */
+            deleted_import_id: number;
+            deleted_transactions_count: number;
+            message: string;
+        };
+        DeleteImportsResponse: {
+            deleted_imports_count: number;
+            deleted_transactions_count: number;
+            message: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -466,6 +495,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalanceMismatchError"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiImports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All imported data deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteImportsResponse"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiImportsId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Import record and associated transactions deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteImportResponse"];
+                };
+            };
+            /** @description Import record not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Internal server error */

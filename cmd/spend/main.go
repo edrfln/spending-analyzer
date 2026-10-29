@@ -34,6 +34,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return handleImport(ctx, args[1:], stdout, stderr)
 	case "accounts":
 		return handleAccounts(ctx, args[1:], stdout, stderr)
+	case "delete":
+		return handleDelete(ctx, args[1:], stdout, stderr)
 	case "recompute":
 		return handleRecompute(ctx, args[1:], stdout, stderr)
 	case "help", "--help", "-h":
@@ -236,6 +238,7 @@ Usage:
 Commands:
   import [flags] <file>  Import and parse a statement file
   accounts [flags]       List tracked and untracked accounts
+  delete [flags]         Delete imported statements and transactions
   recompute              Recompute enrichment and categorization
   help                   Show this help message
 
@@ -245,8 +248,86 @@ Flags for 'import':
   --uploads-dir string   Directory for raw statement storage (default: data/uploads)
   --parsers-dir string   Directory containing statement parsers (default: parsers)
 
+Flags for 'delete':
+  --import int           Import ID to delete
+  --all                  Delete all imported statements and transactions
+  --db string            Path to SQLite database (default: config or data/spending.db)
+
 Flags for 'accounts':
   --db string            Path to SQLite database (default: config or data/spending.db)`)
+}
+
+func handleDelete(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("delete", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		importIDFlag = fs.Int64("import", 0, "import ID to delete")
+		allFlag      = fs.Bool("all", false, "delete all imported statements and transactions")
+		dbFlag       = fs.String("db", "", "path to SQLite database (default: config or data/spending.db)")
+	)
+
+	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+
+	if *importIDFlag <= 0 && !*allFlag {
+		fmt.Fprintf(stderr, "Error: specify either --import <id> or --all\n\nUsage: spend delete [flags]\n")
+		return 1
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: loading config: %v\n", err)
+		return 1
+	}
+
+	dbPath := *dbFlag
+	if dbPath == "" {
+		if cfg.DBPath != "" {
+			dbPath = cfg.DBPath
+		} else {
+			dbPath = "data/spending.db"
+		}
+	}
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: opening database %q: %v\n", dbPath, err)
+		return 1
+	}
+	defer st.Close()
+
+	if *allFlag {
+		impCount, _ := st.Queries().CountImports(ctx)
+		txCount, _ := st.Queries().CountAllTransactions(ctx)
+		if err := st.Queries().DeleteAllImports(ctx); err != nil {
+			fmt.Fprintf(stderr, "Error: deleting all imports: %v\n", err)
+			return 1
+		}
+		pipeline := enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JOHN DOE"})
+		_ = pipeline.RecomputeAll(ctx)
+		fmt.Fprintf(stdout, "Successfully deleted all %d imports (%d transactions removed).\n", impCount, txCount)
+		return 0
+	}
+
+	importID := *importIDFlag
+	imp, err := st.Queries().GetImportByID(ctx, importID)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: import %d not found: %v\n", importID, err)
+		return 1
+	}
+
+	txCount, _ := st.Queries().CountTransactionsByImport(ctx, importID)
+	if err := st.Queries().DeleteImport(ctx, imp.ID); err != nil {
+		fmt.Fprintf(stderr, "Error: deleting import %d: %v\n", importID, err)
+		return 1
+	}
+
+	pipeline := enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JOHN DOE"})
+	_ = pipeline.RecomputeAll(ctx)
+	fmt.Fprintf(stdout, "Successfully deleted import %d (%d transactions removed).\n", importID, txCount)
+	return 0
 }
 
 func handleRecompute(ctx context.Context, args []string, stdout, stderr io.Writer) int {

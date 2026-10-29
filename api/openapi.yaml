@@ -81,6 +81,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Delete all imported statements and associated transactions
+      operationId: deleteApiImports
+      responses:
+        '200':
+          description: All imported data deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteImportsResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/imports/{id}:
+    delete:
+      summary: Delete a specific imported statement and its associated transactions
+      operationId: deleteApiImportsId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Import record and associated transactions deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteImportResponse'
+        '404':
+          description: Import record not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/accounts:
     get:
@@ -889,3 +936,32 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NotCountedItem'
+
+    DeleteImportResponse:
+      type: object
+      required:
+        - deleted_import_id
+        - deleted_transactions_count
+        - message
+      properties:
+        deleted_import_id:
+          type: integer
+          format: int64
+        deleted_transactions_count:
+          type: integer
+        message:
+          type: string
+
+    DeleteImportsResponse:
+      type: object
+      required:
+        - deleted_imports_count
+        - deleted_transactions_count
+        - message
+      properties:
+        deleted_imports_count:
+          type: integer
+        deleted_transactions_count:
+          type: integer
+        message:
+          type: string
