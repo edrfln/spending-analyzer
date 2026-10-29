@@ -41,3 +41,35 @@ export function haptic(): void {
   }
 }
 
+export interface BankInfo {
+  name: string;
+  short: string;
+  colorClass: string;
+}
+
+export function getBankInfo(accountName?: string | null): BankInfo {
+  if (!accountName) {
+    return { name: 'Account', short: 'Bank', colorClass: 'bg-paper text-ink-2 border-line' };
+  }
+  const lower = accountName.toLowerCase();
+  if (lower.includes('blu')) {
+    return { name: 'Blu (BCA Digital)', short: 'Blu', colorClass: 'bg-[#00838F]/15 text-[#006978] border-[#00838F]/30' };
+  }
+  if (lower.includes('jago')) {
+    return { name: 'Bank Jago', short: 'Jago', colorClass: 'bg-[#B4772A]/15 text-[#8D5815] border-[#B4772A]/30' };
+  }
+  if (lower.includes('seabank')) {
+    return { name: 'SeaBank', short: 'SeaBank', colorClass: 'bg-[#D84315]/15 text-[#BF360C] border-[#D84315]/30' };
+  }
+  if (lower.includes('gopay')) {
+    return { name: 'GoPay', short: 'GoPay', colorClass: 'bg-[#2E7D32]/15 text-[#1B5E20] border-[#2E7D32]/30' };
+  }
+  if (lower.includes('saqu')) {
+    return { name: 'Bank Saqu', short: 'Saqu', colorClass: 'bg-[#6A1B9A]/15 text-[#4A148C] border-[#6A1B9A]/30' };
+  }
+  if (lower.includes('bca')) {
+    return { name: 'BCA', short: 'BCA', colorClass: 'bg-[#1565C0]/15 text-[#0D47A1] border-[#1565C0]/30' };
+  }
+  return { name: accountName, short: accountName.split(' ')[0], colorClass: 'bg-paper text-ink-2 border-line' };
+}
+

@@ -56,6 +56,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
   // Browser history sync for back button navigation
   useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
+      if (e.state?.tab) return; // entry belongs to another tab; keep the drill path
       if (e.state && Array.isArray(e.state.path)) {
         setPath(e.state.path);
       } else {
@@ -82,7 +83,14 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
 
   const handleBack = () => {
     haptic();
-    window.history.back();
+    // Only use the browser history when its current entry is this drill level;
+    // otherwise (e.g. after visiting another tab) step back in-app.
+    const hs = window.history.state;
+    if (hs && Array.isArray(hs.path) && hs.path.length === path.length) {
+      window.history.back();
+    } else {
+      setPath(path.slice(0, -1));
+    }
   };
 
   // Fetch breakdown
@@ -133,7 +141,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
   const total = breakdownData?.total_spend || 0;
   const count = breakdownData?.transaction_count || 0;
   const prevTotal = breakdownData?.previous_total_spend;
-  const deltaPct = breakdownData?.delta_percentage;
+  const deltaPct: number | null = breakdownData?.percentage_change ?? null;
 
   const topGroup = groups[0];
   const canDrill = currentLvl !== 'merch';
@@ -200,7 +208,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
         {/* Total & delta */}
         <p className="text-ink-2 text-[15px] mb-4">
           <strong className="text-ink font-semibold">{rp(total)}</strong> · {count} transactions
-          {compare && prevTotal !== undefined && prevTotal !== null && prevTotal > 0 && (
+          {compare && prevTotal !== undefined && prevTotal !== null && prevTotal > 0 && deltaPct !== null && (
             <>
               {' · '}
               <strong className={deltaPct > 0 ? 'text-neg font-semibold' : 'text-pos font-semibold'}>

@@ -3,7 +3,7 @@ import { Search, ChevronDown } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
-import { rp, fmtLong, fmtWeekday, haptic } from '../../lib/format';
+import { rp, fmtLong, fmtWeekday, haptic, getBankInfo } from '../../lib/format';
 import { getCategoryColor, getPeriods } from '../../lib/constants';
 
 interface TransactionsViewProps {
@@ -15,6 +15,12 @@ interface CategoryItem {
   id: number;
   name: string;
   color?: string;
+}
+
+interface AccountItem {
+  id: number;
+  name: string;
+  provider: string;
 }
 
 const KINDS = [
@@ -34,6 +40,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>('sept2026');
   const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
   const [selectedKind, setSelectedKind] = useState<string>('spend');
+  const [selectedAccount, setSelectedAccount] = useState<string>('');
 
   // Sheets
   const [periodSheetOpen, setPeriodSheetOpen] = useState<boolean>(false);
@@ -45,8 +52,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [saveAsRule, setSaveAsRule] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
 
-  // Categories list from server
+  // Categories & Accounts list from server
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [accounts, setAccounts] = useState<AccountItem[]>([]);
 
   // Sync initialSearch if prop changes
   useEffect(() => {
@@ -63,11 +71,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [transactions, setTransactions] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Load categories
+  // Load categories and accounts
   useEffect(() => {
     apiClient.GET('/api/categories').then((res) => {
       if (Array.isArray(res.data)) {
         setCategories(res.data);
+      }
+    });
+
+    apiClient.GET('/api/accounts').then((res) => {
+      if (Array.isArray(res.data)) {
+        setAccounts(res.data);
       }
     });
   }, []);
@@ -86,6 +100,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       }
       if (searchQuery.trim()) {
         queryParams.q = searchQuery.trim();
+      }
+      if (selectedAccount.trim()) {
+        queryParams.account = selectedAccount.trim();
       }
 
       const res = await apiClient.GET('/api/transactions', {
@@ -108,7 +125,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   useEffect(() => {
     loadTransactions();
-  }, [from, to, selectedKind, searchQuery]);
+  }, [from, to, selectedKind, selectedAccount, searchQuery]);
 
   // Group by date
   const groupedDays = useMemo(() => {
@@ -179,14 +196,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       </header>
 
       {/* Sticky Search & Chips */}
-      <div className="sticky top-[calc(56px+var(--safe-t))] z-20 bg-paper px-4 pb-2.5 space-y-2.5">
+      <div className="sticky top-[calc(56px+var(--safe-t))] z-20 bg-paper px-4 pb-2.5 space-y-2">
         <label className="flex items-center gap-2 bg-sheet border border-line rounded-xl px-3 min-h-[44px] shadow-sm">
           <Search className="w-4 h-4 text-ink-2 shrink-0" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search merchant or description"
+            placeholder="Search merchant, description, or bank"
             className="w-full bg-transparent border-none text-[15px] outline-none text-ink placeholder:text-ink-2 py-2"
           />
           {searchQuery && (
@@ -203,7 +220,47 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           )}
         </label>
 
-        {/* Filter chips */}
+        {/* Bank & Account Filter Chips */}
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar -mx-4 px-4 items-center">
+          <button
+            type="button"
+            onClick={() => {
+              haptic();
+              setSelectedAccount('');
+            }}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border ${
+              selectedAccount === ''
+                ? 'bg-ink text-sheet border-ink shadow-sm'
+                : 'bg-sheet text-ink-2 border-line hover:text-ink'
+            }`}
+          >
+            All Banks
+          </button>
+          {accounts.map((a) => {
+            const isSelected = selectedAccount === a.provider || selectedAccount === a.name;
+            const bank = getBankInfo(a.name);
+            return (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => {
+                  haptic();
+                  setSelectedAccount(isSelected ? '' : a.provider);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border flex items-center gap-1.5 ${
+                  isSelected
+                    ? 'bg-ink text-sheet border-ink shadow-sm'
+                    : `bg-sheet text-ink border-line hover:bg-press`
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-sheet' : bank.colorClass.split(' ')[0]}`} />
+                <span>{bank.short}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Kind filter chips */}
         <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar -mx-4 px-4">
           {KINDS.map((k) => {
             const isSelected = selectedKind === k.key;
@@ -235,7 +292,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         ) : transactions.length === 0 ? (
           <div className="py-16 px-6 text-center">
             <p className="font-semibold text-ink text-base mb-1">No transactions match</p>
-            <p className="text-ink-2 text-sm">Try another type above, or clear the search.</p>
+            <p className="text-ink-2 text-sm">Try another bank or type above, or clear the search.</p>
           </div>
         ) : (
           groupedDays.map(([day, items]) => {
@@ -246,7 +303,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             return (
               <div key={day} className="mb-2">
                 {/* Day Header */}
-                <div className="sticky top-[calc(56px+96px+var(--safe-t))] z-10 flex justify-between px-4 py-2 bg-paper/95 backdrop-blur-sm text-[13px] font-semibold text-ink-2">
+                <div className="sticky top-[calc(56px+132px+var(--safe-t))] z-10 flex justify-between px-4 py-2 bg-paper/95 backdrop-blur-sm text-[13px] font-semibold text-ink-2">
                   <span>{fmtWeekday(day)}</span>
                   <span>{daySpent > 0 ? `−${rp(daySpent)}` : ''}</span>
                 </div>
@@ -264,13 +321,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       'Transaction';
                     const catName = t.enrichment?.category_name;
                     const c = getCategoryColor(catName);
+                    const bank = getBankInfo(t.account_name);
 
                     return (
                       <li key={t.id} className="border-t border-line first:border-t-0">
                         <button
                           type="button"
                           onClick={() => openTransactionDetail(t)}
-                          className={`w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-4 py-3 min-h-[64px] items-center hover:bg-press/60 active:bg-press transition-colors ${
+                          className={`w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-3 min-h-[64px] items-center hover:bg-press/60 active:bg-press transition-colors ${
                             isExcluded ? 'opacity-70' : ''
                           }`}
                         >
@@ -289,8 +347,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             {rp(t.amount_minor)}
                           </span>
 
-                          {/* Subline: Category / Kind tag + Account */}
-                          <div className="text-[13px] text-ink-2 flex items-center gap-1.5 min-w-0">
+                          {/* Subline: Category / Kind tag + Clear Bank Info Badge */}
+                          <div className="text-[13px] text-ink-2 flex items-center gap-2 min-w-0 flex-wrap">
                             {isExcluded ? (
                               <span className="font-medium text-ink-2">
                                 {kind === 'internal'
@@ -302,7 +360,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             ) : (
                               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                 <span
-                                  className="w-2 h-2 rounded-[3px] inline-block"
+                                  className="w-2 h-2 rounded-[3px] inline-block shrink-0"
                                   style={{ backgroundColor: c }}
                                 />
                                 <span className="font-medium text-ink">{catName || 'Uncategorized'}</span>
@@ -311,7 +369,20 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                                 )}
                               </span>
                             )}
-                            <span className="truncate">· {t.account_name || 'Account'}</span>
+
+                            {/* Bank badge showing source bank and counterparty */}
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold border ${bank.colorClass} shrink-0`}
+                              title={`Source bank: ${t.account_name || 'Account'}`}
+                            >
+                              <span>{bank.short}</span>
+                              {t.counterparty_bank && (
+                                <>
+                                  <span className="opacity-50">→</span>
+                                  <span className="truncate max-w-[85px]">{t.counterparty_bank}</span>
+                                </>
+                              )}
+                            </span>
                           </div>
 
                           {/* One-off badge */}
@@ -370,136 +441,164 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           'Transaction'
         }
       >
-        {activeTx && (
-          <div>
-            {/* Big Amount */}
-            <p
-              className={`font-display text-3xl font-bold tracking-tight my-2 ${
-                activeTx.amount_minor > 0 ? 'text-pos' : 'text-ink'
-              }`}
-            >
-              {activeTx.amount_minor > 0 ? '+' : '−'}
-              {rp(activeTx.amount_minor)}
-            </p>
-
-            {/* Key-Value Details */}
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm my-3 border-y border-line py-3">
-              <dt className="text-ink-2 font-medium">Date</dt>
-              <dd className="m-0 text-ink">{fmtLong(activeTx.posted_at)}</dd>
-
-              <dt className="text-ink-2 font-medium">Account</dt>
-              <dd className="m-0 text-ink">{activeTx.account_name}</dd>
-
-              <dt className="text-ink-2 font-medium">Statement</dt>
-              <dd className="m-0 text-ink break-words">{activeTx.raw_description}</dd>
-
-              {activeTx.enrichment?.platform_name && (
-                <>
-                  <dt className="text-ink-2 font-medium">Platform</dt>
-                  <dd className="m-0 text-ink">{activeTx.enrichment.platform_name}</dd>
-                </>
-              )}
-            </dl>
-
-            {activeTx.enrichment?.kind && activeTx.enrichment.kind !== 'spend' ? (
-              <p className="text-ink-2 text-sm mt-4">
-                {activeTx.enrichment.kind === 'internal'
-                  ? "This moved money between your own accounts, so it isn't counted as spending."
-                  : "Money in isn't counted as spending."}
+        {activeTx && (() => {
+          const bank = getBankInfo(activeTx.account_name);
+          return (
+            <div>
+              {/* Big Amount */}
+              <p
+                className={`font-display text-3xl font-bold tracking-tight my-2 ${
+                  activeTx.amount_minor > 0 ? 'text-pos' : 'text-ink'
+                }`}
+              >
+                {activeTx.amount_minor > 0 ? '+' : '−'}
+                {rp(activeTx.amount_minor)}
               </p>
-            ) : (
-              <div>
-                {/* Category Selection Grid */}
-                <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-4 mb-2">
-                  Category
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {categories.map((cat) => {
-                    const isSelected = chosenCatId === cat.id;
-                    const c = getCategoryColor(cat.name);
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => {
+
+              {/* Key-Value Details */}
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm my-3 border-y border-line py-3">
+                <dt className="text-ink-2 font-medium">Date</dt>
+                <dd className="m-0 text-ink">{fmtLong(activeTx.posted_at)}</dd>
+
+                {/* Bank from which transaction originated */}
+                <dt className="text-ink-2 font-medium">Bank / Source</dt>
+                <dd className="m-0 text-ink flex items-center gap-2">
+                  <span className="font-semibold">{activeTx.account_name || 'Account'}</span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-semibold border ${bank.colorClass}`}>
+                    {bank.name}
+                  </span>
+                </dd>
+
+                {activeTx.counterparty_bank && (
+                  <>
+                    <dt className="text-ink-2 font-medium">Destination Bank</dt>
+                    <dd className="m-0 font-semibold text-ink flex items-center gap-1.5">
+                      <span>{activeTx.counterparty_bank}</span>
+                      {activeTx.counterparty_account && (
+                        <span className="text-xs text-ink-2 font-mono">({activeTx.counterparty_account})</span>
+                      )}
+                    </dd>
+                  </>
+                )}
+
+                {activeTx.counterparty_name && (
+                  <>
+                    <dt className="text-ink-2 font-medium">Counterparty</dt>
+                    <dd className="m-0 text-ink">{activeTx.counterparty_name}</dd>
+                  </>
+                )}
+
+                <dt className="text-ink-2 font-medium">Statement</dt>
+                <dd className="m-0 text-ink break-words">{activeTx.raw_description}</dd>
+
+                {activeTx.enrichment?.platform_name && (
+                  <>
+                    <dt className="text-ink-2 font-medium">Platform</dt>
+                    <dd className="m-0 text-ink">{activeTx.enrichment.platform_name}</dd>
+                  </>
+                )}
+              </dl>
+
+              {activeTx.enrichment?.kind && activeTx.enrichment.kind !== 'spend' ? (
+                <p className="text-ink-2 text-sm mt-4">
+                  {activeTx.enrichment.kind === 'internal'
+                    ? "This moved money between your own accounts, so it isn't counted as spending."
+                    : "Money in isn't counted as spending."}
+                </p>
+              ) : (
+                <div>
+                  {/* Category Selection Grid */}
+                  <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-4 mb-2">
+                    Category
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {categories.map((cat) => {
+                      const isSelected = chosenCatId === cat.id;
+                      const c = getCategoryColor(cat.name);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            haptic();
+                            setChosenCatId(cat.id);
+                          }}
+                          className={`flex items-center gap-2.5 border rounded-xl px-3 py-2.5 min-h-[46px] font-medium text-left text-sm transition-colors ${
+                            isSelected
+                              ? 'border-ink bg-sheet shadow-sm text-ink font-semibold ring-1 ring-ink'
+                              : 'border-line bg-paper text-ink hover:bg-sheet'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                            style={{ backgroundColor: c }}
+                          />
+                          <span className="truncate">{cat.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Options */}
+                  <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-5 mb-2">
+                    Options
+                  </h3>
+                  <div className="space-y-3 divide-y divide-line/60">
+                    <label className="flex items-center justify-between py-2 cursor-pointer">
+                      <div>
+                        <span className="block text-ink font-medium">
+                          Use this for matching transactions
+                        </span>
+                        <small className="block text-ink-2 text-xs">
+                          Saves a rule and updates past & future transactions
+                        </small>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={saveAsRule}
+                        onChange={(e) => {
                           haptic();
-                          setChosenCatId(cat.id);
+                          setSaveAsRule(e.target.checked);
                         }}
-                        className={`flex items-center gap-2.5 border rounded-xl px-3 py-2.5 min-h-[46px] font-medium text-left text-sm transition-colors ${
-                          isSelected
-                            ? 'border-ink bg-sheet shadow-sm text-ink font-semibold ring-1 ring-ink'
-                            : 'border-line bg-paper text-ink hover:bg-sheet'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-[3px] shrink-0"
-                          style={{ backgroundColor: c }}
-                        />
-                        <span className="truncate">{cat.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        className="w-5 h-5 accent-ink rounded cursor-pointer"
+                      />
+                    </label>
 
-                {/* Options */}
-                <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-5 mb-2">
-                  Options
-                </h3>
-                <div className="space-y-3 divide-y divide-line/60">
-                  <label className="flex items-center justify-between py-2 cursor-pointer">
-                    <div>
-                      <span className="block text-ink font-medium">
-                        Use this for matching transactions
-                      </span>
-                      <small className="block text-ink-2 text-xs">
-                        Saves a rule and updates past & future transactions
-                      </small>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={saveAsRule}
-                      onChange={(e) => {
-                        haptic();
-                        setSaveAsRule(e.target.checked);
-                      }}
-                      className="w-5 h-5 accent-ink rounded cursor-pointer"
-                    />
-                  </label>
+                    <label className="flex items-center justify-between pt-3 cursor-pointer">
+                      <div>
+                        <span className="block text-ink font-medium">One-off</span>
+                        <small className="block text-ink-2 text-xs">
+                          Hide from breakdown unless one-offs are included
+                        </small>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={chosenOneOff}
+                        onChange={(e) => {
+                          haptic();
+                          setChosenOneOff(e.target.checked);
+                        }}
+                        className="w-5 h-5 accent-ink rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
 
-                  <label className="flex items-center justify-between pt-3 cursor-pointer">
-                    <div>
-                      <span className="block text-ink font-medium">One-off</span>
-                      <small className="block text-ink-2 text-xs">
-                        Hide from breakdown unless one-offs are included
-                      </small>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={chosenOneOff}
-                      onChange={(e) => {
-                        haptic();
-                        setChosenOneOff(e.target.checked);
-                      }}
-                      className="w-5 h-5 accent-ink rounded cursor-pointer"
-                    />
-                  </label>
+                  {/* Save button */}
+                  <div className="mt-6 pt-2 sticky bottom-0 bg-sheet pb-[calc(4px+var(--safe-b))]">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={handleSaveTransaction}
+                      className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+                    >
+                      {saving ? 'Saving...' : 'Save'}
+                    </button>
+                  </div>
                 </div>
-
-                {/* Save button */}
-                <div className="mt-6 pt-2 sticky bottom-0 bg-sheet pb-[calc(4px+var(--safe-b))]">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleSaveTransaction}
-                    className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
-                  >
-                    {saving ? 'Saving...' : 'Save'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
       </BottomSheet>
     </section>
   );

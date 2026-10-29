@@ -21,6 +21,30 @@ JAGO_COLUMNS = {
     "balance": (510.0, 585.0),
 }
 
+# Real Jago exports are rendered on a much wider page (~1850pt) with different
+# proportions than the sample layout above. Column bounds are fractions of the
+# page width, measured from the header row (Tanggal, Sumber/Tujuan, Rincian,
+# Catatan, Jumlah, Saldo).
+JAGO_WIDE_PAGE_MIN_WIDTH = 1000.0
+JAGO_WIDE_COLUMN_FRACTIONS = {
+    "date_time": (0.0, 0.135),
+    "source_target": (0.135, 0.31),
+    "description": (0.31, 0.475),
+    "notes": (0.475, 0.70),
+    "amount": (0.70, 0.84),
+    "balance": (0.84, 1.0),
+}
+
+
+def columns_for_page(page_width: float) -> dict[str, tuple[float, float]]:
+    if page_width < JAGO_WIDE_PAGE_MIN_WIDTH:
+        return JAGO_COLUMNS
+    return {
+        name: (lo * page_width, hi * page_width)
+        for name, (lo, hi) in JAGO_WIDE_COLUMN_FRACTIONS.items()
+    }
+
+
 DATE_PATTERN = re.compile(r"^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})")
 TIME_PATTERN = re.compile(r"^(\d{1,2})[.:](\d{2})")
 
@@ -73,6 +97,7 @@ def parse_jago(pdf_path: str) -> StatementOutput:
                 continue
 
             lines = cluster_words_into_lines(words, y_tolerance=3.5)
+            columns = columns_for_page(float(page.width))
 
             current_txn: dict[str, Any] | None = None
 
@@ -151,7 +176,7 @@ def parse_jago(pdf_path: str) -> StatementOutput:
 
                 # Check if this line starts a new transaction
                 first_word = line[0]
-                first_col = match_column(float(first_word["x0"]), float(first_word["x1"]), JAGO_COLUMNS)
+                first_col = match_column(float(first_word["x0"]), float(first_word["x1"]), columns)
 
                 # Check date pattern
                 date_match = DATE_PATTERN.match(line_text)
@@ -177,7 +202,7 @@ def parse_jago(pdf_path: str) -> StatementOutput:
                 if current_txn is not None:
                     # Distribute words of this line to their respective columns
                     for w in line:
-                        col = match_column(float(w["x0"]), float(w["x1"]), JAGO_COLUMNS)
+                        col = match_column(float(w["x0"]), float(w["x1"]), columns)
                         text = w["text"]
 
                         if col == "date_time":
