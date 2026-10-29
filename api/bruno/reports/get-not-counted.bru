@@ -1,0 +1,35 @@
+meta {
+  name: Get Not Counted Summary
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/not-counted?from=2026-09-01&to=2026-09-30
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: 2026-09-01
+  to: 2026-09-30
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.total_minor: isNumber
+}
+
+tests {
+  test("Not Counted returns 200 OK with items and total_minor", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().total_minor).to.be.a("number");
+    expect(res.getBody().items).to.be.an("array");
+  });
+}
+
+docs {
+  # Get Not Counted Summary
+  Returns summary of transactions excluded from spending: self-transfers, untracked transfers, excluded one-offs, cashback, interest, and taxes.
+}

@@ -485,7 +485,7 @@ func TestGetApiAccounts_Success(t *testing.T) {
 	assert.Nil(t, jagoAcct.LastImportedAt, "Jago should have nil LastImportedAt before any import")
 }
 
-func TestUnimplementedEndpoints_HTTP501(t *testing.T) {
+func TestImplementedReportingEndpoints_HTTP200(t *testing.T) {
 	rig := setupTestRig(t)
 
 	endpoints := []struct {
@@ -503,7 +503,7 @@ func TestUnimplementedEndpoints_HTTP501(t *testing.T) {
 
 			rig.router.ServeHTTP(rec, req)
 
-			assert.Equal(t, http.StatusNotImplemented, rec.Result().StatusCode)
+			assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 		})
 	}
 }

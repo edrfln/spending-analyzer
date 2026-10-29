@@ -16,3 +16,4 @@ INSERT INTO category_rules (priority, match_field, pattern, category_id, platfor
 -- +goose Down
 DELETE FROM category_rules WHERE pattern IN ('A&W', 'Paket Data', 'Tiket.Com', 'Beli Online', 'Indodana');
 DELETE FROM merchants WHERE name IN ('A&W', 'Tiket.Com', 'Indodana');
+

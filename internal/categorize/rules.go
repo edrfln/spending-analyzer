@@ -159,3 +159,4 @@ func (c *Categorizer) resolveOrCreateMerchant(
 
 	return 0
 }
+

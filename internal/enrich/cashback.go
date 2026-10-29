@@ -28,3 +28,4 @@ func DetectCashbackOrInterest(txn sqlc.Transaction) (matched bool, kind string) 
 
 	return false, ""
 }
+
