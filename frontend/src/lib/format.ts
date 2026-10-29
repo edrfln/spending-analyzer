@@ -40,3 +40,4 @@ export function haptic(): void {
     // Ignore if not supported
   }
 }
+
