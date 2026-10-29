@@ -17,6 +17,7 @@ const (
 	FormatBluCSV     Format = "blu"
 	FormatJagoPDF    Format = "jago"
 	FormatSeaBankPDF Format = "seabank"
+	FormatAutoPDF    Format = "auto" // PDF whose provider is resolved by the Python parser
 	FormatUnknown    Format = "unknown"
 )
 

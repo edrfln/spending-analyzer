@@ -127,7 +127,13 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 	// 3. Format detection from raw content
 	format, err := DetectFormat(data)
 	if err != nil {
-		return nil, err
+		// Real bank PDFs use font-encoded text, so the raw-byte sniffer can miss
+		// the provider. Fall back to the filename hint, then to the Python
+		// parser's own auto-detection (pdfplumber text extraction).
+		if !errors.Is(err, ErrUnsupportedFormat) || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("%PDF-")) {
+			return nil, err
+		}
+		format = pdfFormatFromFilename(filename)
 	}
 
 	// 4. In-memory statement parsing and balance verification
@@ -142,7 +148,7 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 			return nil, fmt.Errorf("%w: parsing blu csv: %w", ErrParseFailed, err)
 		}
 
-	case FormatJagoPDF, FormatSeaBankPDF:
+	case FormatJagoPDF, FormatSeaBankPDF, FormatAutoPDF:
 		tmpFile, err := os.CreateTemp("", "statement-*.pdf")
 		if err != nil {
 			return nil, fmt.Errorf("creating temp file for pdf parsing: %w", err)
@@ -166,6 +172,12 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 
 	default:
 		return nil, ErrUnsupportedFormat
+	}
+
+	// An empty parse almost always means the parser did not understand the
+	// layout; importing it would silently record a 0-row "success".
+	if len(stmt.Transactions) == 0 {
+		return nil, fmt.Errorf("%w: no transactions found in statement", ErrParseFailed)
 	}
 
 	// 5. Secondary defense guard: enforce running balance check on all rows
@@ -344,6 +356,19 @@ func (s *Service) ImportBytesWithAccountString(ctx context.Context, accountIDStr
 		acctID = id
 	}
 	return s.ImportBytes(ctx, acctID, filename, data)
+}
+
+// pdfFormatFromFilename guesses the provider from the uploaded file name,
+// returning FormatAutoPDF when there is no hint.
+func pdfFormatFromFilename(name string) Format {
+	n := strings.ToLower(name)
+	switch {
+	case strings.Contains(n, "jago"):
+		return FormatJagoPDF
+	case strings.Contains(n, "seabank"):
+		return FormatSeaBankPDF
+	}
+	return FormatAutoPDF
 }
 
 func parseTimestamp(s string) time.Time {
