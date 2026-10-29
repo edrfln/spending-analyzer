@@ -1,0 +1,506 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Search, ChevronDown } from 'lucide-react';
+import { apiClient } from '../../api/client';
+import { BottomSheet } from '../../components/BottomSheet';
+import { useToast } from '../../components/Toast';
+import { rp, fmtLong, fmtWeekday, haptic } from '../../lib/format';
+import { getCategoryColor, getPeriods } from '../../lib/constants';
+
+interface TransactionsViewProps {
+  initialSearch?: string;
+  onClearInitialSearch?: () => void;
+}
+
+interface CategoryItem {
+  id: number;
+  name: string;
+  color?: string;
+}
+
+const KINDS = [
+  { key: 'spend', label: 'Spending' },
+  { key: '', label: 'All' },
+  { key: 'internal', label: 'Between my accounts' },
+  { key: 'income', label: 'Money in' },
+  { key: 'oneoff', label: 'One-offs' },
+];
+
+export const TransactionsView: React.FC<TransactionsViewProps> = ({
+  initialSearch = '',
+  onClearInitialSearch,
+}) => {
+  const { showToast } = useToast();
+  const periods = getPeriods();
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>('sept2026');
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
+  const [selectedKind, setSelectedKind] = useState<string>('spend');
+
+  // Sheets
+  const [periodSheetOpen, setPeriodSheetOpen] = useState<boolean>(false);
+  const [activeTx, setActiveTx] = useState<any | null>(null);
+
+  // Edit tx state inside sheet
+  const [chosenCatId, setChosenCatId] = useState<number | null>(null);
+  const [chosenOneOff, setChosenOneOff] = useState<boolean>(false);
+  const [saveAsRule, setSaveAsRule] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
+
+  // Categories list from server
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+
+  // Sync initialSearch if prop changes
+  useEffect(() => {
+    if (initialSearch) {
+      setSearchQuery(initialSearch);
+      setSelectedKind(''); // Switch to All to guarantee matches
+    }
+  }, [initialSearch]);
+
+  const currentPeriod = periods.find((p) => p.key === selectedPeriodKey) || periods[0];
+  const [from, to] = currentPeriod.getRange();
+
+  // Transactions list
+  const [transactions, setTransactions] = useState<any[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  // Load categories
+  useEffect(() => {
+    apiClient.GET('/api/categories').then((res) => {
+      if (Array.isArray(res.data)) {
+        setCategories(res.data);
+      }
+    });
+  }, []);
+
+  // Fetch transactions
+  const loadTransactions = async () => {
+    setLoading(true);
+    try {
+      const queryParams: any = {
+        from,
+        to,
+        limit: 300,
+      };
+      if (selectedKind && selectedKind !== 'oneoff') {
+        queryParams.kind = selectedKind;
+      }
+      if (searchQuery.trim()) {
+        queryParams.q = searchQuery.trim();
+      }
+
+      const res = await apiClient.GET('/api/transactions', {
+        params: { query: queryParams },
+      });
+
+      if (res.data) {
+        let rows = res.data.items || [];
+        if (selectedKind === 'oneoff') {
+          rows = rows.filter((t: any) => t.enrichment?.is_one_off);
+        }
+        setTransactions(rows);
+      }
+    } catch (err) {
+      console.error('Failed to load transactions', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTransactions();
+  }, [from, to, selectedKind, searchQuery]);
+
+  // Group by date
+  const groupedDays = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const t of transactions) {
+      const d = t.posted_at ? t.posted_at.split('T')[0] : 'Unknown';
+      if (!map.has(d)) map.set(d, []);
+      map.get(d)!.push(t);
+    }
+    return Array.from(map.entries());
+  }, [transactions]);
+
+  const openTransactionDetail = (t: any) => {
+    haptic();
+    setActiveTx(t);
+    const existingCat = categories.find((c) => c.name === t.enrichment?.category_name);
+    setChosenCatId(existingCat ? existingCat.id : null);
+    setChosenOneOff(!!t.enrichment?.is_one_off);
+    setSaveAsRule(true);
+  };
+
+  const handleSaveTransaction = async () => {
+    if (!activeTx) return;
+    setSaving(true);
+    try {
+      await apiClient.PATCH('/api/transactions/{id}', {
+        params: { path: { id: activeTx.id } },
+        body: {
+          category_id: chosenCatId,
+          is_one_off: chosenOneOff,
+          save_rule: saveAsRule,
+        },
+      });
+
+      setActiveTx(null);
+      await loadTransactions();
+
+      const catName = categories.find((c) => c.id === chosenCatId)?.name || 'Category';
+      if (saveAsRule) {
+        showToast(`Rule saved. Matching transactions moved to ${catName}.`);
+      } else {
+        showToast('Transaction updated.');
+      }
+    } catch (err) {
+      console.error('Failed to update transaction', err);
+      showToast('Error updating transaction.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="page animate-in fade-in duration-150">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 bg-paper pt-[calc(10px+var(--safe-t))] px-4 pb-2.5 flex items-center justify-between min-h-[56px]">
+        <h1 className="font-display font-bold text-2xl tracking-tight m-0 text-ink">Transactions</h1>
+        <button
+          type="button"
+          onClick={() => {
+            haptic();
+            setPeriodSheetOpen(true);
+          }}
+          className="border border-line bg-sheet rounded-full px-3.5 py-2 font-semibold text-[15px] inline-flex items-center gap-1.5 min-h-[40px] hover:bg-press active:bg-press transition-colors shadow-sm"
+        >
+          <span>{currentPeriod.label}</span>
+          <ChevronDown className="w-4 h-4 text-ink-2" />
+        </button>
+      </header>
+
+      {/* Sticky Search & Chips */}
+      <div className="sticky top-[calc(56px+var(--safe-t))] z-20 bg-paper px-4 pb-2.5 space-y-2.5">
+        <label className="flex items-center gap-2 bg-sheet border border-line rounded-xl px-3 min-h-[44px] shadow-sm">
+          <Search className="w-4 h-4 text-ink-2 shrink-0" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search merchant or description"
+            className="w-full bg-transparent border-none text-[15px] outline-none text-ink placeholder:text-ink-2 py-2"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                if (onClearInitialSearch) onClearInitialSearch();
+              }}
+              className="text-xs text-ink-2 hover:text-ink px-1"
+            >
+              Clear
+            </button>
+          )}
+        </label>
+
+        {/* Filter chips */}
+        <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar -mx-4 px-4">
+          {KINDS.map((k) => {
+            const isSelected = selectedKind === k.key;
+            return (
+              <button
+                key={k.key}
+                type="button"
+                onClick={() => {
+                  haptic();
+                  setSelectedKind(k.key);
+                }}
+                className={`border rounded-full px-3.5 py-1.5 font-medium text-sm whitespace-nowrap min-h-[36px] transition-colors ${
+                  isSelected
+                    ? 'bg-ink text-sheet border-ink shadow-sm'
+                    : 'bg-sheet text-ink border-line hover:bg-press'
+                }`}
+              >
+                {k.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Transactions List */}
+      <div className="mt-1">
+        {loading && transactions.length === 0 ? (
+          <div className="py-16 text-center text-ink-2">Loading transactions...</div>
+        ) : transactions.length === 0 ? (
+          <div className="py-16 px-6 text-center">
+            <p className="font-semibold text-ink text-base mb-1">No transactions match</p>
+            <p className="text-ink-2 text-sm">Try another type above, or clear the search.</p>
+          </div>
+        ) : (
+          groupedDays.map(([day, items]) => {
+            const daySpent = items
+              .filter((t) => t.enrichment?.kind === 'spend')
+              .reduce((s, t) => s + Math.abs(t.amount_minor), 0);
+
+            return (
+              <div key={day} className="mb-2">
+                {/* Day Header */}
+                <div className="sticky top-[calc(56px+96px+var(--safe-t))] z-10 flex justify-between px-4 py-2 bg-paper/95 backdrop-blur-sm text-[13px] font-semibold text-ink-2">
+                  <span>{fmtWeekday(day)}</span>
+                  <span>{daySpent > 0 ? `−${rp(daySpent)}` : ''}</span>
+                </div>
+
+                {/* Day rows */}
+                <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
+                  {items.map((t) => {
+                    const isExpense = t.amount_minor < 0;
+                    const kind = t.enrichment?.kind || 'spend';
+                    const isExcluded = kind !== 'spend';
+                    const title =
+                      t.enrichment?.merchant_name ||
+                      t.counterparty_name ||
+                      t.raw_description ||
+                      'Transaction';
+                    const catName = t.enrichment?.category_name;
+                    const c = getCategoryColor(catName);
+
+                    return (
+                      <li key={t.id} className="border-t border-line first:border-t-0">
+                        <button
+                          type="button"
+                          onClick={() => openTransactionDetail(t)}
+                          className={`w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-4 py-3 min-h-[64px] items-center hover:bg-press/60 active:bg-press transition-colors ${
+                            isExcluded ? 'opacity-70' : ''
+                          }`}
+                        >
+                          {/* Title */}
+                          <span className={`font-semibold truncate ${isExcluded ? 'text-ink-2' : 'text-ink'}`}>
+                            {title}
+                          </span>
+
+                          {/* Amount */}
+                          <span
+                            className={`font-semibold text-right ${
+                              !isExpense ? 'text-pos' : isExcluded ? 'text-ink-2' : 'text-ink'
+                            }`}
+                          >
+                            {!isExpense ? '+' : '−'}
+                            {rp(t.amount_minor)}
+                          </span>
+
+                          {/* Subline: Category / Kind tag + Account */}
+                          <div className="text-[13px] text-ink-2 flex items-center gap-1.5 min-w-0">
+                            {isExcluded ? (
+                              <span className="font-medium text-ink-2">
+                                {kind === 'internal'
+                                  ? 'Between my accounts'
+                                  : kind === 'income'
+                                  ? 'Money in'
+                                  : 'Untracked transfer'}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                <span
+                                  className="w-2 h-2 rounded-[3px] inline-block"
+                                  style={{ backgroundColor: c }}
+                                />
+                                <span className="font-medium text-ink">{catName || 'Uncategorized'}</span>
+                                {t.enrichment?.platform_name && (
+                                  <span>· {t.enrichment.platform_name}</span>
+                                )}
+                              </span>
+                            )}
+                            <span className="truncate">· {t.account_name || 'Account'}</span>
+                          </div>
+
+                          {/* One-off badge */}
+                          {t.enrichment?.is_one_off && (
+                            <span className="text-xs text-ink-2 text-right">One-off</span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Period Selection Bottom Sheet */}
+      <BottomSheet
+        isOpen={periodSheetOpen}
+        onClose={() => setPeriodSheetOpen(false)}
+        title="Show transactions for"
+      >
+        <div className="grid gap-2 mt-3">
+          {periods.map((p) => {
+            const isSelected = selectedPeriodKey === p.key;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => {
+                  haptic();
+                  setSelectedPeriodKey(p.key);
+                  setPeriodSheetOpen(false);
+                }}
+                className={`flex items-center justify-between border rounded-xl px-3.5 py-3 min-h-[50px] font-medium text-left transition-colors ${
+                  isSelected
+                    ? 'border-ink bg-sheet shadow-sm text-ink font-semibold'
+                    : 'border-line bg-paper text-ink hover:bg-sheet'
+                }`}
+              >
+                <span>{p.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </BottomSheet>
+
+      {/* Transaction Detail & Edit Bottom Sheet */}
+      <BottomSheet
+        isOpen={!!activeTx}
+        onClose={() => setActiveTx(null)}
+        title={
+          activeTx?.enrichment?.merchant_name ||
+          activeTx?.raw_description ||
+          'Transaction'
+        }
+      >
+        {activeTx && (
+          <div>
+            {/* Big Amount */}
+            <p
+              className={`font-display text-3xl font-bold tracking-tight my-2 ${
+                activeTx.amount_minor > 0 ? 'text-pos' : 'text-ink'
+              }`}
+            >
+              {activeTx.amount_minor > 0 ? '+' : '−'}
+              {rp(activeTx.amount_minor)}
+            </p>
+
+            {/* Key-Value Details */}
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm my-3 border-y border-line py-3">
+              <dt className="text-ink-2 font-medium">Date</dt>
+              <dd className="m-0 text-ink">{fmtLong(activeTx.posted_at)}</dd>
+
+              <dt className="text-ink-2 font-medium">Account</dt>
+              <dd className="m-0 text-ink">{activeTx.account_name}</dd>
+
+              <dt className="text-ink-2 font-medium">Statement</dt>
+              <dd className="m-0 text-ink break-words">{activeTx.raw_description}</dd>
+
+              {activeTx.enrichment?.platform_name && (
+                <>
+                  <dt className="text-ink-2 font-medium">Platform</dt>
+                  <dd className="m-0 text-ink">{activeTx.enrichment.platform_name}</dd>
+                </>
+              )}
+            </dl>
+
+            {activeTx.enrichment?.kind && activeTx.enrichment.kind !== 'spend' ? (
+              <p className="text-ink-2 text-sm mt-4">
+                {activeTx.enrichment.kind === 'internal'
+                  ? "This moved money between your own accounts, so it isn't counted as spending."
+                  : "Money in isn't counted as spending."}
+              </p>
+            ) : (
+              <div>
+                {/* Category Selection Grid */}
+                <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-4 mb-2">
+                  Category
+                </h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {categories.map((cat) => {
+                    const isSelected = chosenCatId === cat.id;
+                    const c = getCategoryColor(cat.name);
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          haptic();
+                          setChosenCatId(cat.id);
+                        }}
+                        className={`flex items-center gap-2.5 border rounded-xl px-3 py-2.5 min-h-[46px] font-medium text-left text-sm transition-colors ${
+                          isSelected
+                            ? 'border-ink bg-sheet shadow-sm text-ink font-semibold ring-1 ring-ink'
+                            : 'border-line bg-paper text-ink hover:bg-sheet'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                          style={{ backgroundColor: c }}
+                        />
+                        <span className="truncate">{cat.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Options */}
+                <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-5 mb-2">
+                  Options
+                </h3>
+                <div className="space-y-3 divide-y divide-line/60">
+                  <label className="flex items-center justify-between py-2 cursor-pointer">
+                    <div>
+                      <span className="block text-ink font-medium">
+                        Use this for matching transactions
+                      </span>
+                      <small className="block text-ink-2 text-xs">
+                        Saves a rule and updates past & future transactions
+                      </small>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={saveAsRule}
+                      onChange={(e) => {
+                        haptic();
+                        setSaveAsRule(e.target.checked);
+                      }}
+                      className="w-5 h-5 accent-ink rounded cursor-pointer"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between pt-3 cursor-pointer">
+                    <div>
+                      <span className="block text-ink font-medium">One-off</span>
+                      <small className="block text-ink-2 text-xs">
+                        Hide from breakdown unless one-offs are included
+                      </small>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={chosenOneOff}
+                      onChange={(e) => {
+                        haptic();
+                        setChosenOneOff(e.target.checked);
+                      }}
+                      className="w-5 h-5 accent-ink rounded cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                {/* Save button */}
+                <div className="mt-6 pt-2 sticky bottom-0 bg-sheet pb-[calc(4px+var(--safe-b))]">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSaveTransaction}
+                    className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+                  >
+                    {saving ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </BottomSheet>
+    </section>
+  );
+};

@@ -1,0 +1,70 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper: #EDF0EA;
+  --sheet: #F8F9F5;
+  --ink: #1E2A2C;
+  --ink-2: #55615F;
+  --line: #D5DBD2;
+  --press: #E3E8E0;
+  --focus: #2E6DB4;
+  --pos: #2F7A4A;
+  --neg: #B0303F;
+
+  --c-food: #C8344B;
+  --c-groc: #2E6DB4;
+  --c-shop: #3E8E5A;
+  --c-trans: #7A4FA0;
+  --c-bills: #8C6A3A;
+  --c-ent: #6E7B85;
+  --c-pets: #2F8C8C;
+  --c-people: #B4772A;
+  --c-paylater: #9A3E7A;
+  --c-uncat: #9E9E9E;
+
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body: "Schibsted Grotesk", "Helvetica Neue", system-ui, sans-serif;
+
+  --nav-h: 64px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.45 var(--body);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+button, select, input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

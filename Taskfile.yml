@@ -34,8 +34,14 @@ tasks:
     cmds:
       - uv run --directory parsers statement-parse {{.CLI_ARGS}}
 
+  build:frontend:
+    desc: Build React SPA frontend into embedded Go package
+    cmds:
+      - npm --prefix frontend run build
+
   build:
-    desc: Build server and spend CLI binaries
+    desc: Build frontend, server, and spend CLI binaries
+    deps: [build:frontend]
     cmds:
       - mkdir -p bin
       - go build -o bin/server ./cmd/server
