@@ -301,3 +301,4 @@ rm -f data/spending.db data/spending.db-wal data/spending.db-shm
 ./bin/server
 ```
 The server will recreate `spending.db`, run migrations, and seed default accounts and categories automatically.
+
