@@ -9,6 +9,9 @@ import (
 )
 
 type Querier interface {
+	CountAllTransactions(ctx context.Context) (int64, error)
+	CountImports(ctx context.Context) (int64, error)
+	CountTransactionsByImport(ctx context.Context, importID int64) (int64, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error)
 	CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error)
 	CreateCategoryRule(ctx context.Context, arg CreateCategoryRuleParams) (CategoryRule, error)
@@ -16,6 +19,7 @@ type Querier interface {
 	CreateMerchant(ctx context.Context, arg CreateMerchantParams) (Merchant, error)
 	CreatePlatform(ctx context.Context, name string) (Platform, error)
 	DeleteAccount(ctx context.Context, id int64) error
+	DeleteAllImports(ctx context.Context) error
 	DeleteCategory(ctx context.Context, id int64) error
 	DeleteCategoryRule(ctx context.Context, id int64) error
 	DeleteEnrichment(ctx context.Context, transactionID int64) error

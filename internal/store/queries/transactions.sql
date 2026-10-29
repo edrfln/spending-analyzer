@@ -28,6 +28,13 @@ SELECT * FROM transactions
 WHERE import_id = ?
 ORDER BY posted_at ASC, id ASC;
 
+-- name: CountTransactionsByImport :one
+SELECT COUNT(*) FROM transactions
+WHERE import_id = ?;
+
+-- name: CountAllTransactions :one
+SELECT COUNT(*) FROM transactions;
+
 -- name: ListAllTransactions :many
 SELECT * FROM transactions
 ORDER BY posted_at ASC, id ASC;

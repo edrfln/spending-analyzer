@@ -8,6 +8,7 @@ import (
 
 // Config holds runtime configuration loaded from environment variables.
 type Config struct {
+	Host       string   `env:"HOST" envDefault:"127.0.0.1"`
 	Port       int      `env:"PORT" envDefault:"8080"`
 	Env        string   `env:"ENV" envDefault:"development"`
 	DBPath     string   `env:"DB_PATH" envDefault:"data/spending.db"`

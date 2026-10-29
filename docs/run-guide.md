@@ -125,7 +125,7 @@ go build -o bin/spend ./cmd/spend
 You should see log output similar to:
 ```
 time=... level=INFO msg="goose: successfully migrated database to version: 3"
-time=... level=INFO msg="starting server" addr=:8080 env=development db=data/spending.db
+time=... level=INFO msg="starting server" addr=127.0.0.1:8080 env=development db=data/spending.db
 ```
 
 #### 3. Open your browser:
@@ -184,6 +184,8 @@ The application is structured around four primary tabs, accessible via the botto
 - **Integrity Enforcement**: Every imported statement line is validated against `previous_balance + amount == balance`. If tampered or truncated, it is rejected before database insertion.
 - **Tracked Accounts Overview**: Shows which accounts are tracked, untracked, and their latest imported transaction dates.
 - **Import History**: Review past imports, row counts, duplicate counts, and timestamps.
+- **Delete Statement**: Click the trash icon next to any import row to remove that statement and all its imported transactions.
+- **Clear All Imported Data**: Tap the "Clear all imported data" button at the bottom of the page to delete all imported statements and transactions in one click while preserving account configurations and custom categorization rules.
 
 ### 4. Rules Tab (`/rules`)
 - View active priority-ordered text matching rules.
@@ -222,6 +224,15 @@ ID   PROVIDER     NAME                     KIND     IS_OWN  TRACKED LAST_IMPORTE
 
 # Ingest SeaBank PDF
 ./bin/spend import --file parsers/tests/golden/seabank_sample.pdf
+```
+
+### Delete Imported Data via CLI
+```bash
+# Delete a specific import batch by ID (removes statement and all associated transactions)
+./bin/spend delete --import 1
+
+# Delete all imported statements and transactions (clears all transaction history)
+./bin/spend delete --all
 ```
 
 ### Recompute Enrichment & Self-Transfers

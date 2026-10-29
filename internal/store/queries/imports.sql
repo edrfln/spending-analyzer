@@ -21,3 +21,9 @@ RETURNING *;
 -- name: DeleteImport :exec
 DELETE FROM imports
 WHERE id = ?;
+
+-- name: DeleteAllImports :exec
+DELETE FROM imports;
+
+-- name: CountImports :one
+SELECT COUNT(*) FROM imports;

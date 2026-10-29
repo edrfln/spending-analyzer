@@ -161,11 +161,15 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "unsupported_format", "unsupported statement format: must be Blu CSV, Jago PDF, or SeaBank PDF")
 			return
 		}
-		if strings.Contains(err.Error(), "resolving account") {
+		if errors.Is(err, ingest.ErrAccountMismatch) {
+			writeError(w, http.StatusBadRequest, "account_mismatch", err.Error())
+			return
+		}
+		if errors.Is(err, ingest.ErrResolveAccount) {
 			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("failed to resolve account: %v", err))
 			return
 		}
-		if strings.Contains(err.Error(), "parsing") {
+		if errors.Is(err, ingest.ErrParseFailed) {
 			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("failed to parse statement: %v", err))
 			return
 		}
@@ -177,7 +181,11 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 
 	// 5. Trigger automatic enrichment recompute
 	if s.enrich != nil {
-		_ = s.enrich.RecomputeAll(ctx)
+		if err := s.enrich.RecomputeAll(ctx); err != nil {
+			s.logger.Error("enrichment recompute failed after import", slog.String("error", err.Error()))
+			writeError(w, http.StatusInternalServerError, "enrichment_failed", "statement imported but enrichment failed; re-upload the file to retry")
+			return
+		}
 	}
 
 	// 6. Success -> HTTP 201 Created
@@ -276,6 +284,81 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 	}
 
 	writeJSON(w, http.StatusOK, items)
+}
+
+// DeleteApiImports deletes all imported statements and their associated transactions.
+// (DELETE /api/imports)
+func (s *Server) DeleteApiImports(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	impCount, err := s.store.Queries().CountImports(ctx)
+	if err != nil {
+		s.logger.Error("failed to count imports before deletion", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to count imports")
+		return
+	}
+
+	txCount, err := s.store.Queries().CountAllTransactions(ctx)
+	if err != nil {
+		s.logger.Error("failed to count transactions before deletion", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to count transactions")
+		return
+	}
+
+	if err := s.store.Queries().DeleteAllImports(ctx); err != nil {
+		s.logger.Error("failed to delete all imports", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to delete all imports")
+		return
+	}
+
+	if s.enrich != nil {
+		if err := s.enrich.RecomputeAll(ctx); err != nil {
+			s.logger.Warn("recompute after deleting all imports failed", slog.String("error", err.Error()))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, gen.DeleteImportsResponse{
+		DeletedImportsCount:      int(impCount),
+		DeletedTransactionsCount: int(txCount),
+		Message:                  fmt.Sprintf("All %d imports and %d transactions deleted successfully", impCount, txCount),
+	})
+}
+
+// DeleteApiImportsId deletes a single import record and cascades to its transactions and enrichments.
+// (DELETE /api/imports/{id})
+func (s *Server) DeleteApiImportsId(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+
+	imp, err := s.store.Queries().GetImportByID(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("import %d not found", id))
+		return
+	}
+
+	txCount, err := s.store.Queries().CountTransactionsByImport(ctx, id)
+	if err != nil {
+		s.logger.Error("failed to count transactions for import", slog.Int64("import_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to count transactions for import")
+		return
+	}
+
+	if err := s.store.Queries().DeleteImport(ctx, imp.ID); err != nil {
+		s.logger.Error("failed to delete import", slog.Int64("import_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("failed to delete import %d", id))
+		return
+	}
+
+	if s.enrich != nil {
+		if err := s.enrich.RecomputeAll(ctx); err != nil {
+			s.logger.Warn("recompute after deleting import failed", slog.Int64("import_id", id), slog.String("error", err.Error()))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, gen.DeleteImportResponse{
+		DeletedImportId:          id,
+		DeletedTransactionsCount: int(txCount),
+		Message:                  fmt.Sprintf("Import %d and %d associated transactions deleted successfully", id, txCount),
+	})
 }
 
 // GetApiAccounts handles GET /api/accounts.
@@ -560,7 +643,11 @@ func (s *Server) PostApiRules(w http.ResponseWriter, r *http.Request) {
 
 	// Trigger pipeline recompute
 	if s.enrich != nil {
-		_ = s.enrich.RecomputeAll(ctx)
+		if err := s.enrich.RecomputeAll(ctx); err != nil {
+			s.logger.Error("enrichment recompute failed after rule creation", slog.String("error", err.Error()))
+			writeError(w, http.StatusInternalServerError, "enrichment_failed", "rule saved but recompute failed")
+			return
+		}
 	}
 
 	// Retrieve joined details
@@ -769,13 +856,15 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 		return
 	}
 
-	var filtered []gen.TransactionWithEnrichment
-	var fromTime, toTime time.Time
+	filtered := make([]gen.TransactionWithEnrichment, 0, len(rows))
+	// Dates are compared against the stored local date (first 10 chars of
+	// posted_at), matching the report queries, not the UTC-converted instant.
+	var fromDate, toDate string
 	if params.From != nil {
-		fromTime = params.From.Time
+		fromDate = params.From.Time.Format("2006-01-02")
 	}
 	if params.To != nil {
-		toTime = params.To.Time.Add(24*time.Hour - time.Nanosecond)
+		toDate = params.To.Time.Format("2006-01-02")
 	}
 
 	qFilter := ""
@@ -797,10 +886,14 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 		item := mapListTransactionWithEnrichment(row)
 
 		// Date filter
-		if !fromTime.IsZero() && item.PostedAt.Before(fromTime) {
+		localDate := row.PostedAt
+		if len(localDate) > 10 {
+			localDate = localDate[:10]
+		}
+		if fromDate != "" && localDate < fromDate {
 			continue
 		}
-		if !toTime.IsZero() && item.PostedAt.After(toTime) {
+		if toDate != "" && localDate > toDate {
 			continue
 		}
 
@@ -864,6 +957,27 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 	limit := 50
 	if params.Limit != nil && *params.Limit > 0 {
 		limit = *params.Limit
+	}
+
+	// Cursor is the ID of the last item on the previous page; resume after it.
+	if params.Cursor != nil && *params.Cursor != "" {
+		cursorID, err := strconv.ParseInt(*params.Cursor, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid cursor")
+			return
+		}
+		found := false
+		for i, item := range filtered {
+			if item.Id == cursorID {
+				filtered = filtered[i+1:]
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeError(w, http.StatusBadRequest, "bad_request", "cursor not found in result set")
+			return
+		}
 	}
 
 	hasMore := len(filtered) > limit

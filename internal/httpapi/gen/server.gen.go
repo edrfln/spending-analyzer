@@ -23,12 +23,18 @@ type ServerInterface interface {
 	// GetApiCategories List all categories with palette colors
 	// (GET /api/categories)
 	GetApiCategories(w http.ResponseWriter, r *http.Request)
+	// DeleteApiImports Delete all imported statements and associated transactions
+	// (DELETE /api/imports)
+	DeleteApiImports(w http.ResponseWriter, r *http.Request)
 	// GetApiImports List past import records
 	// (GET /api/imports)
 	GetApiImports(w http.ResponseWriter, r *http.Request, params GetApiImportsParams)
 	// PostApiImports Upload and ingest statement
 	// (POST /api/imports)
 	PostApiImports(w http.ResponseWriter, r *http.Request)
+	// DeleteApiImportsId Delete a specific imported statement and its associated transactions
+	// (DELETE /api/imports/{id})
+	DeleteApiImportsId(w http.ResponseWriter, r *http.Request, id int64)
 	// GetApiNotCounted Summary of excluded transactions (self-transfers, untracked, one-offs)
 	// (GET /api/not-counted)
 	GetApiNotCounted(w http.ResponseWriter, r *http.Request, params GetApiNotCountedParams)
@@ -68,6 +74,12 @@ func (_ Unimplemented) GetApiCategories(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteApiImports Delete all imported statements and associated transactions
+// (DELETE /api/imports)
+func (_ Unimplemented) DeleteApiImports(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetApiImports List past import records
 // (GET /api/imports)
 func (_ Unimplemented) GetApiImports(w http.ResponseWriter, r *http.Request, params GetApiImportsParams) {
@@ -77,6 +89,12 @@ func (_ Unimplemented) GetApiImports(w http.ResponseWriter, r *http.Request, par
 // PostApiImports Upload and ingest statement
 // (POST /api/imports)
 func (_ Unimplemented) PostApiImports(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteApiImportsId Delete a specific imported statement and its associated transactions
+// (DELETE /api/imports/{id})
+func (_ Unimplemented) DeleteApiImportsId(w http.ResponseWriter, r *http.Request, id int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -245,6 +263,20 @@ func (siw *ServerInterfaceWrapper) GetApiCategories(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteApiImports operation middleware
+func (siw *ServerInterfaceWrapper) DeleteApiImports(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteApiImports(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetApiImports operation middleware
 func (siw *ServerInterfaceWrapper) GetApiImports(w http.ResponseWriter, r *http.Request) {
 
@@ -296,6 +328,32 @@ func (siw *ServerInterfaceWrapper) PostApiImports(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostApiImports(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteApiImportsId operation middleware
+func (siw *ServerInterfaceWrapper) DeleteApiImportsId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteApiImportsId(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -630,10 +688,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/imports", wrapper.DeleteApiImports)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/imports", wrapper.GetApiImports)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/imports", wrapper.PostApiImports)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/imports/{id}", wrapper.DeleteApiImportsId)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/accounts", wrapper.GetApiAccounts)

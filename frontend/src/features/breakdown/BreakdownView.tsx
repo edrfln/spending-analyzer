@@ -187,7 +187,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
           {topGroup ? (
             <>
               <b className="font-bold">{topGroup.key}</b> took{' '}
-              {Math.round((topGroup.amount / (total || 1)) * 100)}%
+              {Math.round((topGroup.amount_minor / (total || 1)) * 100)}%
               {path.length > 0 ? ` of ${path[path.length - 1].value}` : ' of your spending'}.
             </>
           ) : loading ? (
@@ -217,16 +217,16 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
           {groups.map((g: any, i: number) => {
             const cat = g.category || (currentLvl === 'cat' ? g.key : 'Uncategorized');
             const c = getCategoryColor(cat);
-            const share = ((g.amount / (total || 1)) * 100).toFixed(1);
+            const share = ((g.amount_minor / (total || 1)) * 100).toFixed(1);
             return (
               <button
                 key={g.key}
                 type="button"
                 onClick={() => canDrill && pushDrill(currentLvl, g.key)}
-                title={`${g.key}: ${share}% (${rp(g.amount)})`}
+                title={`${g.key}: ${share}% (${rp(g.amount_minor)})`}
                 aria-label={`${g.key}: ${share}%`}
                 style={{
-                  flexGrow: Math.max(1, g.amount),
+                  flexGrow: Math.max(1, g.amount_minor),
                   backgroundColor: c,
                   opacity: shade(i),
                   backgroundImage:
@@ -244,8 +244,8 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
         {groups.map((g: any, i: number) => {
           const cat = g.category || (currentLvl === 'cat' ? g.key : 'Uncategorized');
           const c = getCategoryColor(cat);
-          const share = total > 0 ? ((g.amount / total) * 100).toFixed(1) : '0';
-          const delta = g.delta_amount;
+          const share = total > 0 ? ((g.amount_minor / total) * 100).toFixed(1) : '0';
+          const delta = g.delta_amount_minor;
 
           return (
             <li key={g.key} className="border-t border-line first:border-t-0">
@@ -270,7 +270,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
                 <span className="font-semibold text-ink truncate">{g.key}</span>
 
                 {/* Amount */}
-                <span className="font-semibold text-ink text-right">{rp(g.amount)}</span>
+                <span className="font-semibold text-ink text-right">{rp(g.amount_minor)}</span>
 
                 {/* Chevron */}
                 {canDrill ? (
@@ -292,7 +292,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
                     />
                   </div>
                   <span>{share}%</span>
-                  {compare && delta !== undefined && delta !== 0 && (
+                  {compare && delta != null && delta !== 0 && (
                     <span className={delta > 0 ? 'text-neg font-medium' : 'text-pos font-medium'}>
                       {delta > 0 ? '+' : '−'}
                       {rpShort(delta)}
@@ -442,8 +442,8 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
           {notCountedData?.items && notCountedData.items.length > 0 ? (
             notCountedData.items.map((item: any, i: number) => (
               <li key={i} className="flex justify-between items-center py-3 text-sm">
-                <span className="text-ink font-medium">{item.name}</span>
-                <span className="text-ink font-semibold">{rp(item.amount)}</span>
+                <span className="text-ink font-medium">{item.title}</span>
+                <span className="text-ink font-semibold">{rp(item.amount_minor)}</span>
               </li>
             ))
           ) : (

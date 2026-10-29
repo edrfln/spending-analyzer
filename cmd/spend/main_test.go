@@ -249,3 +249,36 @@ func TestCLI_Binary_SubprocessExecution(t *testing.T) {
 	assert.Error(t, err, "subprocess exit 1 expected on missing file")
 	assert.Contains(t, string(failOut), "missing statement file argument")
 }
+
+func TestCLI_Delete_Subcommand(t *testing.T) {
+	root := findProjectRoot(t)
+	dbPath, uploadsDir := setupTestEnvironment(t)
+	bluCSV := filepath.Join(root, "testdata", "blu_sept_2026.csv")
+	ctx := context.Background()
+
+	// 1. Import a statement first
+	var importOut, importErr bytes.Buffer
+	code := run(ctx, []string{"import", "--db", dbPath, "--uploads-dir", uploadsDir, bluCSV}, &importOut, &importErr)
+	require.Equal(t, 0, code, "import failed: %s", importErr.String())
+
+	// 2. Delete with missing flags returns exit 1
+	var delFailOut, delFailErr bytes.Buffer
+	code = run(ctx, []string{"delete", "--db", dbPath}, &delFailOut, &delFailErr)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, delFailErr.String(), "specify either --import <id> or --all")
+
+	// 3. Delete specific import ID 1 succeeds
+	var delOut, delErr bytes.Buffer
+	code = run(ctx, []string{"delete", "--db", dbPath, "--import", "1"}, &delOut, &delErr)
+	assert.Equal(t, 0, code, "delete failed: %s", delErr.String())
+	assert.Contains(t, delOut.String(), "Successfully deleted import 1")
+
+	// 4. Re-import and delete with --all
+	code = run(ctx, []string{"import", "--db", dbPath, "--uploads-dir", uploadsDir, bluCSV}, &importOut, &importErr)
+	require.Equal(t, 0, code)
+
+	var delAllOut, delAllErr bytes.Buffer
+	code = run(ctx, []string{"delete", "--db", dbPath, "--all"}, &delAllOut, &delAllErr)
+	assert.Equal(t, 0, code, "delete all failed: %s", delAllErr.String())
+	assert.Contains(t, delAllOut.String(), "Successfully deleted all")
+}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Upload } from 'lucide-react';
+import { Upload, Trash2, AlertTriangle } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
 import { fmtLong, haptic } from '../../lib/format';
 
@@ -11,6 +12,11 @@ export const ImportsView: React.FC = () => {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [importHistory, setImportHistory] = useState<any[]>([]);
   const [uploading, setUploading] = useState<boolean>(false);
+
+  // Delete state
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
 
   const loadData = async () => {
     try {
@@ -72,6 +78,53 @@ export const ImportsView: React.FC = () => {
     }
   };
 
+  const handleDeleteSingle = async () => {
+    if (!deleteTarget) return;
+    haptic();
+    setDeleting(true);
+
+    try {
+      const res = await apiClient.DELETE('/api/imports/{id}', {
+        params: { path: { id: deleteTarget.id } },
+      });
+
+      if (res.error) {
+        showToast(`Failed to delete: ${res.error.message || 'Error'}`);
+      } else {
+        showToast(`Deleted statement and ${res.data?.deleted_transactions_count ?? 0} transactions.`);
+        setDeleteTarget(null);
+        await loadData();
+      }
+    } catch (err: any) {
+      console.error('Delete error', err);
+      showToast(`Error: ${err.message || 'Failed to delete'}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    haptic();
+    setDeleting(true);
+
+    try {
+      const res = await apiClient.DELETE('/api/imports');
+
+      if (res.error) {
+        showToast(`Failed to clear: ${res.error.message || 'Error'}`);
+      } else {
+        showToast(`Cleared all ${res.data?.deleted_imports_count ?? 0} statements.`);
+        setConfirmClearAll(false);
+        await loadData();
+      }
+    } catch (err: any) {
+      console.error('Clear all error', err);
+      showToast(`Error: ${err.message || 'Failed to clear data'}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <section className="page animate-in fade-in duration-150">
       <header className="sticky top-0 z-30 bg-paper pt-[calc(10px+var(--safe-t))] px-4 pb-2.5 flex items-center min-h-[56px]">
@@ -107,7 +160,7 @@ export const ImportsView: React.FC = () => {
       <h2 className="font-display font-bold text-lg text-ink px-4 mt-6 mb-2">Accounts</h2>
       <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
         {accounts.map((a) => {
-          const isTracked = !!a.is_tracked;
+          const isTracked = !!a.tracked;
           return (
             <li
               key={a.id || a.key || a.name}
@@ -119,8 +172,10 @@ export const ImportsView: React.FC = () => {
               </span>
               <span className="text-[13px] text-ink-2 col-span-2">
                 {isTracked
-                  ? a.latest_transaction_date
-                    ? `Imported up to ${fmtLong(a.latest_transaction_date)}`
+                  ? a.imported_upto
+                    ? `Imported up to ${fmtLong(a.imported_upto)}`
+                    : a.last_imported_at
+                    ? `Last imported ${fmtLong(a.last_imported_at)}`
                     : 'Tracked account'
                   : 'Transfers to it are set aside, not counted'}
               </span>
@@ -135,29 +190,145 @@ export const ImportsView: React.FC = () => {
         {importHistory.length === 0 ? (
           <li className="p-6 text-center text-sm text-ink-2">No statements imported yet.</li>
         ) : (
-          importHistory.map((h) => {
-            const isOk = h.status === 'success';
-            return (
-              <li
-                key={h.id || h.filename + h.imported_at}
-                className="p-3.5 px-4 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 items-center border-t border-line first:border-t-0 min-h-[60px]"
+          importHistory.map((h) => (
+            <li
+              key={h.id}
+              className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
+            >
+              <div className="min-w-0 flex-1 pr-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-ink truncate text-sm">
+                    {h.account_name || h.provider || `Account ${h.account_id}`}
+                  </span>
+                  <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
+                    Passed
+                  </span>
+                </div>
+                <div className="text-[13px] text-ink-2 mt-0.5">
+                  {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
+                </div>
+              </div>
+
+              {/* Delete single button */}
+              <button
+                type="button"
+                onClick={() => {
+                  haptic();
+                  setDeleteTarget(h);
+                }}
+                className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
+                aria-label={`Delete statement for ${h.account_name || h.provider || 'account'}`}
               >
-                <span className="font-semibold text-ink truncate text-sm">{h.filename}</span>
-                <span className={`text-sm font-semibold ${isOk ? 'text-pos' : 'text-neg'}`}>
-                  {isOk ? 'Passed' : 'Failed'}
-                </span>
-                <span className="text-[13px] text-ink-2 col-span-2 break-words">
-                  {isOk
-                    ? `${fmtLong(h.imported_at)} · ${h.total_rows || 0} rows${
-                        h.duplicate_rows ? `, ${h.duplicate_rows} duplicates skipped` : ''
-                      }`
-                    : `${fmtLong(h.imported_at)} · ${h.error_message || 'Balance check failed'}`}
-                </span>
-              </li>
-            );
-          })
+                <Trash2 className="w-4 h-4 stroke-[2]" />
+              </button>
+            </li>
+          ))
         )}
       </ul>
+
+      {/* Clear All Data Button */}
+      {importHistory.length > 0 && (
+        <div className="px-4 mt-8 mb-8">
+          <button
+            type="button"
+            onClick={() => {
+              haptic();
+              setConfirmClearAll(true);
+            }}
+            className="w-full min-h-[48px] rounded-xl border border-dashed border-neg/40 text-neg font-semibold text-sm hover:bg-neg/5 active:bg-neg/10 transition-colors flex items-center justify-center gap-2"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Clear all imported data</span>
+          </button>
+        </div>
+      )}
+
+      {/* Delete Single Confirmation Sheet */}
+      <BottomSheet
+        isOpen={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete statement?"
+      >
+        {deleteTarget && (
+          <div className="pt-2">
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-neg/10 text-neg mb-4">
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+              <div className="text-sm">
+                This will delete the statement for{' '}
+                <strong>{deleteTarget.account_name || deleteTarget.provider}</strong> and all of its{' '}
+                <strong>{deleteTarget.total_rows || 0} transactions</strong>.
+              </div>
+            </div>
+
+            <p className="text-sm text-ink-2 mb-6">
+              Categorization rules and account setups will remain intact. Any cross-account transfer
+              pairs involving these transactions will be recalculated.
+            </p>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteSingle}
+                className="w-full min-h-[50px] rounded-xl bg-neg text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+              >
+                {deleting ? 'Deleting...' : 'Delete statement'}
+              </button>
+
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="w-full min-h-[46px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Clear All Confirmation Sheet */}
+      <BottomSheet
+        isOpen={confirmClearAll}
+        onClose={() => setConfirmClearAll(false)}
+        title="Clear all imported data?"
+      >
+        <div className="pt-2">
+          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-neg/10 text-neg mb-4">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="text-sm">
+              This will permanently delete <strong>all {importHistory.length} imported statements</strong>{' '}
+              and all associated transactions.
+            </div>
+          </div>
+
+          <p className="text-sm text-ink-2 mb-6">
+            Accounts and custom categorization rules will not be affected. You will be able to start
+            fresh by re-importing statements.
+          </p>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDeleteAll}
+              className="w-full min-h-[50px] rounded-xl bg-neg text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+            >
+              {deleting ? 'Clearing all data...' : 'Clear all imported data'}
+            </button>
+
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmClearAll(false)}
+              className="w-full min-h-[46px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
     </section>
   );
 };
