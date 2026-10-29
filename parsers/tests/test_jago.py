@@ -61,6 +61,24 @@ def test_jago_tamper_balance():
     assert err.expected_balance == 95000000
 
 
+def test_jago_tamper_row1_balance():
+    # Tampering Row 1 with initial_balance=0 must fail on Row 1
+    tampered_rows = [
+        {"amount": 50000000, "balance": 100000000, "page": 1, "row": 1},
+        {"amount": -3980000, "balance": 96020000, "page": 1, "row": 2},
+    ]
+    with pytest.raises(BalanceCheckError) as exc_info:
+        check_running_balance(tampered_rows, initial_balance=0)
+
+    err = exc_info.value
+    assert err.row == 1
+    assert err.page == 1
+    assert err.prev_balance == 0
+    assert err.amount == 50000000
+    assert err.expected_balance == 50000000
+    assert err.actual_balance == 100000000
+
+
 def test_jago_private():
     private_files = list(glob.glob(str(GOLDEN_DIR / "private" / "*jago*.pdf")))
     for pf in private_files:

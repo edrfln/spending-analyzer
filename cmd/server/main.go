@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,13 +14,22 @@ import (
 
 	"github.com/edrfln/spending-analyzer/internal/config"
 	"github.com/edrfln/spending-analyzer/internal/httpapi"
+	"github.com/edrfln/spending-analyzer/internal/ingest"
+	"github.com/edrfln/spending-analyzer/internal/store"
 )
 
 func main() {
+	var portFlag int
+	flag.IntVar(&portFlag, "port", 0, "server port (overrides PORT environment variable)")
+	flag.Parse()
+
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("failed to load configuration", slog.String("error", err.Error()))
 		os.Exit(1)
+	}
+	if portFlag != 0 {
+		cfg.Port = portFlag
 	}
 
 	var handler slog.Handler
@@ -31,8 +41,29 @@ func main() {
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
 
+	// 1. Initialize SQLite store (applies WAL pragma and embedded migrations)
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		logger.Error("failed to open database store", slog.String("path", cfg.DBPath), slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			logger.Error("failed to close database store", slog.String("error", err.Error()))
+		}
+	}()
+
+	// 2. Initialize Ingest Service
+	ingestSvc := ingest.NewService(st,
+		ingest.WithUploadsDir("data/uploads"),
+		ingest.WithParsersDir("parsers"),
+	)
+
+	// 3. Initialize HTTP Server Handler & Chi Router
+	apiServer := httpapi.NewServer(st, ingestSvc, logger)
 	router := httpapi.NewRouter(httpapi.ServerConfig{
 		Logger: logger,
+		Server: apiServer,
 	})
 
 	addr := fmt.Sprintf(":%d", cfg.Port)
@@ -46,7 +77,7 @@ func main() {
 
 	serverErrors := make(chan error, 1)
 	go func() {
-		logger.Info("starting server", slog.String("addr", addr), slog.String("env", cfg.Env))
+		logger.Info("starting server", slog.String("addr", addr), slog.String("env", cfg.Env), slog.String("db", cfg.DBPath))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErrors <- err
 		}

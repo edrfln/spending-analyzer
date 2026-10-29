@@ -1,0 +1,47 @@
+meta {
+  name: List Imports History
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/imports?limit=10&offset=0
+  body: none
+  auth: inherit
+}
+
+params:query {
+  limit: 10
+  offset: 0
+}
+
+assert {
+  res.status: eq 200
+  res.headers['content-type']: contains application/json
+  res.body: isDefined
+}
+
+tests {
+  test("List imports returns 200 array of ImportHistoryItem", function() {
+    expect(res.getStatus()).to.equal(200);
+    const history = res.getBody();
+    expect(history).to.be.an('array');
+    if (history.length > 0) {
+      const item = history[0];
+      expect(item).to.have.property('id');
+      expect(item).to.have.property('account_id');
+      expect(item).to.have.property('file_hash');
+      expect(item).to.have.property('imported_at');
+    }
+  });
+}
+
+docs {
+  # List Imports History
+  Lists paginated past statement imports.
+  
+  - **Endpoint**: `GET /api/imports`
+  - **Query Params**: `limit` (int, default 50), `offset` (int, default 0)
+  - **Expected Status**: `200 OK`
+  - **Response Schema**: Array of `gen.ImportHistoryItem`
+}

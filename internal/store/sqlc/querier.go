@@ -39,6 +39,7 @@ type Querier interface {
 	GetTransactionByRowHash(ctx context.Context, rowHash string) (Transaction, error)
 	InsertTransaction(ctx context.Context, arg InsertTransactionParams) (int64, error)
 	ListAccounts(ctx context.Context) ([]Account, error)
+	ListAccountsWithLastImport(ctx context.Context) ([]ListAccountsWithLastImportRow, error)
 	ListCategories(ctx context.Context) ([]Category, error)
 	ListCategoryRules(ctx context.Context) ([]CategoryRule, error)
 	ListImports(ctx context.Context) ([]Import, error)

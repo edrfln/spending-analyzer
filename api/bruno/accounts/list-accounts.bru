@@ -1,0 +1,55 @@
+meta {
+  name: List Accounts
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/accounts
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+  res.headers['content-type']: contains application/json
+  res.body: isDefined
+}
+
+tests {
+  test("Accounts list returns 200 with tracked metadata", function() {
+    expect(res.getStatus()).to.equal(200);
+    const accounts = res.getBody();
+    expect(accounts).to.be.an('array');
+    expect(accounts.length).to.be.greaterThan(0);
+
+    accounts.forEach(acc => {
+      expect(acc).to.have.property('id');
+      expect(acc).to.have.property('provider');
+      expect(acc).to.have.property('account_no');
+      expect(acc).to.have.property('name');
+      expect(acc).to.have.property('kind');
+      expect(acc).to.have.property('is_own');
+      expect(acc).to.have.property('tracked');
+      expect(typeof acc.tracked).to.equal('boolean');
+    });
+
+    const blu = accounts.find(a => a.provider === 'blu');
+    if (blu) {
+      expect(blu.tracked).to.equal(true);
+    }
+    const bca = accounts.find(a => a.provider === 'bca');
+    if (bca) {
+      expect(bca.tracked).to.equal(false);
+    }
+  });
+}
+
+docs {
+  # List Accounts
+  Returns all accounts with `tracked` status and last import timestamps.
+  
+  - **Endpoint**: `GET /api/accounts`
+  - **Expected Status**: `200 OK`
+  - **Response Schema**: Array of `Account`
+}

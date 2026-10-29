@@ -1,0 +1,33 @@
+meta {
+  name: Health Check
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/healthz
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+  res.headers['content-type']: contains application/json
+  res.body.status: eq ok
+}
+
+tests {
+  test("Health check returns 200 OK and status ok", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("ok");
+  });
+}
+
+docs {
+  # Health Check
+  Checks whether the HTTP API server is running and healthy.
+  
+  - **Endpoint**: `GET /healthz`
+  - **Expected Status**: `200 OK`
+  - **Response**: `{"status": "ok"}`
+}

@@ -8,11 +8,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 )
 
 // ServerConfig contains parameters needed to build the HTTP server router.
 type ServerConfig struct {
 	Logger *slog.Logger
+	Server gen.ServerInterface
 }
 
 // HealthResponse represents the health check response body.
@@ -31,7 +34,18 @@ func NewRouter(cfg ServerConfig) *chi.Mux {
 		r.Use(slogMiddleware(cfg.Logger))
 	}
 
+	// Base health endpoint
 	r.Get("/healthz", HandleHealthz)
+
+	// Mount OpenAPI generated routes directly on base router
+	if cfg.Server != nil {
+		gen.HandlerWithOptions(cfg.Server, gen.ChiServerOptions{
+			BaseRouter: r,
+			ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+				writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			},
+		})
+	}
 
 	return r
 }

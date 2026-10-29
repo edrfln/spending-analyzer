@@ -1,0 +1,891 @@
+openapi: 3.0.3
+info:
+  title: Spending Analyzer API
+  version: 1.0.0
+  description: OpenAPI 3.0.3 specification for Spending Analyzer backend
+paths:
+  /api/imports:
+    post:
+      summary: Upload and ingest statement
+      operationId: postApiImports
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Statement file (Blu CSV, Jago PDF, or SeaBank PDF)
+                account_id:
+                  type: integer
+                  format: int64
+                  description: Optional target account ID override
+      responses:
+        '201':
+          description: Statement parsed and ingested successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          description: Bad request or unsupported format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Balance check validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceMismatchError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      summary: List past import records
+      operationId: getApiImports
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Import history records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ImportHistoryItem'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/accounts:
+    get:
+      summary: List all accounts with tracked status and latest import metadata
+      operationId: getApiAccounts
+      responses:
+        '200':
+          description: Accounts list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Account'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/transactions:
+    get:
+      summary: List paginated and filtered transactions
+      operationId: getApiTransactions
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Start date filter (YYYY-MM-DD)
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          description: End date filter (YYYY-MM-DD)
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, spend, internal, income, oneoff]
+            default: all
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Search term matching description, counterparty, or ref
+        - name: account
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by account ID or provider key
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Pagination cursor
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Filtered transactions page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/transactions/{id}:
+    patch:
+      summary: Update transaction enrichment or categorization
+      operationId: patchApiTransactionsId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTransactionRequest'
+      responses:
+        '200':
+          description: Updated transaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionWithEnrichment'
+        '400':
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/rules:
+    get:
+      summary: List all categorization rules
+      operationId: getApiRules
+      responses:
+        '200':
+          description: Category rules list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryRule'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create a new categorization rule
+      operationId: postApiRules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCategoryRuleRequest'
+      responses:
+        '201':
+          description: Created rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryRule'
+        '400':
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/categories:
+    get:
+      summary: List all categories with palette colors
+      operationId: getApiCategories
+      responses:
+        '200':
+          description: Categories list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/breakdown:
+    get:
+      summary: Spending breakdown aggregated by category, platform, or merchant
+      operationId: getApiBreakdown
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Period start date (inclusive)
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Period end date (inclusive)
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [cat, plat, merch]
+            default: cat
+          description: Grouping level
+        - name: path
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Drill-down path (e.g. cat:Food or cat:Food,plat:GoFood)
+        - name: compare
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Include delta comparison against prior equal period
+        - name: include_oneoffs
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Include one-off transactions in totals
+      responses:
+        '200':
+          description: Aggregated breakdown response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakdownResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/not-counted:
+    get:
+      summary: Summary of excluded transactions (self-transfers, untracked, one-offs)
+      operationId: getApiNotCounted
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Period start date (inclusive)
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Period end date (inclusive)
+      responses:
+        '200':
+          description: Excluded not-counted summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotCountedResponse'
+        '400':
+          description: Invalid date range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          example: bad_request
+        message:
+          type: string
+          example: Invalid input parameters
+
+    BalanceMismatchError:
+      type: object
+      required:
+        - error
+        - message
+        - page
+        - row
+        - previous_balance
+        - amount
+        - expected_balance
+        - actual_balance
+      properties:
+        error:
+          type: string
+          example: balance_mismatch
+        message:
+          type: string
+          example: "Balance check failure: previous_balance + amount != balance"
+        page:
+          type: integer
+          example: 1
+        row:
+          type: integer
+          example: 14
+        previous_balance:
+          type: integer
+          format: int64
+          description: Previous running balance in cents
+          example: 10000000
+        amount:
+          type: integer
+          format: int64
+          description: Transaction amount in cents (signed)
+          example: -500000
+        expected_balance:
+          type: integer
+          format: int64
+          description: Expected running balance in cents
+          example: 9500000
+        actual_balance:
+          type: integer
+          format: int64
+          description: Actual running balance reported on statement in cents
+          example: 9600000
+
+    Account:
+      type: object
+      required:
+        - id
+        - provider
+        - account_no
+        - name
+        - kind
+        - is_own
+        - tracked
+      properties:
+        id:
+          type: integer
+          format: int64
+        provider:
+          type: string
+          enum: [blu, jago, seabank, gopay, saqu, bca]
+        account_no:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [bank, ewallet]
+        is_own:
+          type: boolean
+        tracked:
+          type: boolean
+        last_imported_at:
+          type: string
+          format: date-time
+          nullable: true
+        imported_upto:
+          type: string
+          nullable: true
+          description: Formatted label or period end date of latest import
+
+    ImportResult:
+      type: object
+      required:
+        - id
+        - account_id
+        - account_name
+        - provider
+        - file_hash
+        - period_start
+        - period_end
+        - opening_balance
+        - closing_balance
+        - imported_at
+        - total_rows
+        - added_rows
+        - skipped_rows
+      properties:
+        id:
+          type: integer
+          format: int64
+        account_id:
+          type: integer
+          format: int64
+        account_name:
+          type: string
+        provider:
+          type: string
+        file_hash:
+          type: string
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+        opening_balance:
+          type: integer
+          format: int64
+        closing_balance:
+          type: integer
+          format: int64
+        imported_at:
+          type: string
+          format: date-time
+        total_rows:
+          type: integer
+        added_rows:
+          type: integer
+        skipped_rows:
+          type: integer
+
+    ImportHistoryItem:
+      type: object
+      required:
+        - id
+        - account_id
+        - file_hash
+        - period_start
+        - period_end
+        - opening_balance
+        - closing_balance
+        - imported_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        account_id:
+          type: integer
+          format: int64
+        account_name:
+          type: string
+        provider:
+          type: string
+        file_hash:
+          type: string
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+        opening_balance:
+          type: integer
+          format: int64
+        closing_balance:
+          type: integer
+          format: int64
+        imported_at:
+          type: string
+          format: date-time
+        total_rows:
+          type: integer
+
+    EnrichmentInfo:
+      type: object
+      properties:
+        kind:
+          type: string
+        category_id:
+          type: integer
+          format: int64
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        category_color:
+          type: string
+          nullable: true
+        platform_id:
+          type: integer
+          format: int64
+          nullable: true
+        platform_name:
+          type: string
+          nullable: true
+        merchant_id:
+          type: integer
+          format: int64
+          nullable: true
+        merchant_name:
+          type: string
+          nullable: true
+        is_one_off:
+          type: boolean
+        is_manual:
+          type: boolean
+
+    TransactionWithEnrichment:
+      type: object
+      required:
+        - id
+        - account_id
+        - posted_at
+        - amount_minor
+        - balance_minor
+        - raw_description
+        - txn_type
+        - row_hash
+      properties:
+        id:
+          type: integer
+          format: int64
+        account_id:
+          type: integer
+          format: int64
+        account_name:
+          type: string
+        posted_at:
+          type: string
+          format: date-time
+        amount_minor:
+          type: integer
+          format: int64
+        balance_minor:
+          type: integer
+          format: int64
+        raw_description:
+          type: string
+        txn_type:
+          type: string
+        counterparty_name:
+          type: string
+          nullable: true
+        counterparty_bank:
+          type: string
+          nullable: true
+        counterparty_account:
+          type: string
+          nullable: true
+        ref:
+          type: string
+          nullable: true
+        row_hash:
+          type: string
+        enrichment:
+          $ref: '#/components/schemas/EnrichmentInfo'
+
+    TransactionListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionWithEnrichment'
+        next_cursor:
+          type: string
+          nullable: true
+        has_more:
+          type: boolean
+
+    UpdateTransactionRequest:
+      type: object
+      properties:
+        category_id:
+          type: integer
+          format: int64
+          nullable: true
+        platform_id:
+          type: integer
+          format: int64
+          nullable: true
+        merchant_name:
+          type: string
+          nullable: true
+        is_one_off:
+          type: boolean
+        kind:
+          type: string
+          nullable: true
+        save_rule:
+          type: boolean
+          default: false
+
+    Category:
+      type: object
+      required:
+        - id
+        - name
+        - color
+        - excluded_from_spending
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        color:
+          type: string
+        parent_id:
+          type: integer
+          format: int64
+          nullable: true
+        excluded_from_spending:
+          type: boolean
+
+    CategoryRule:
+      type: object
+      required:
+        - id
+        - priority
+        - match_field
+        - pattern
+      properties:
+        id:
+          type: integer
+          format: int64
+        priority:
+          type: integer
+        match_field:
+          type: string
+        pattern:
+          type: string
+        category_id:
+          type: integer
+          format: int64
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        platform_id:
+          type: integer
+          format: int64
+          nullable: true
+        platform_name:
+          type: string
+          nullable: true
+        merchant_id:
+          type: integer
+          format: int64
+          nullable: true
+        merchant_name:
+          type: string
+          nullable: true
+        kind_override:
+          type: string
+          nullable: true
+
+    CreateCategoryRuleRequest:
+      type: object
+      required:
+        - pattern
+        - category_id
+      properties:
+        pattern:
+          type: string
+        category_id:
+          type: integer
+          format: int64
+        match_field:
+          type: string
+          default: raw_description
+        priority:
+          type: integer
+          default: 100
+        platform_id:
+          type: integer
+          format: int64
+          nullable: true
+        merchant_id:
+          type: integer
+          format: int64
+          nullable: true
+        kind_override:
+          type: string
+          nullable: true
+
+    BreakdownGroup:
+      type: object
+      required:
+        - key
+        - category_name
+        - category_color
+        - amount_minor
+        - share_percentage
+        - transaction_count
+      properties:
+        key:
+          type: string
+        category_name:
+          type: string
+        category_color:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+        share_percentage:
+          type: number
+          format: double
+        transaction_count:
+          type: integer
+        delta_amount_minor:
+          type: integer
+          format: int64
+          nullable: true
+        delta_percentage:
+          type: number
+          format: double
+          nullable: true
+
+    BreakdownResponse:
+      type: object
+      required:
+        - total_spend
+        - transaction_count
+        - groups
+        - not_counted_total
+      properties:
+        total_spend:
+          type: integer
+          format: int64
+        transaction_count:
+          type: integer
+        previous_total_spend:
+          type: integer
+          format: int64
+          nullable: true
+        percentage_change:
+          type: number
+          format: double
+          nullable: true
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakdownGroup'
+        not_counted_total:
+          type: integer
+          format: int64
+        oneoffs_total:
+          type: integer
+          format: int64
+
+    NotCountedItem:
+      type: object
+      required:
+        - title
+        - amount_minor
+        - count
+        - kind
+      properties:
+        title:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+        count:
+          type: integer
+        kind:
+          type: string
+
+    NotCountedResponse:
+      type: object
+      required:
+        - total_minor
+        - items
+      properties:
+        total_minor:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotCountedItem'

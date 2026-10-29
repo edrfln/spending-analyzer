@@ -1,0 +1,26 @@
+meta {
+  name: Get Not Counted (501)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/not-counted?from=2026-09-01&to=2026-09-30
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: 2026-09-01
+  to: 2026-09-30
+}
+
+assert {
+  res.status: eq 501
+}
+
+tests {
+  test("Not Counted endpoint is unimplemented in Phase 4 (HTTP 501)", function() {
+    expect(res.getStatus()).to.equal(501);
+  });
+}

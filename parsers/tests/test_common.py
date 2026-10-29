@@ -69,6 +69,23 @@ def test_check_running_balance_failure():
     assert err.expected_balance == 70000
 
 
+def test_check_running_balance_row1_attribution():
+    rows = [
+        {"amount": 50000, "balance": 100000, "page": 1, "row": 1},
+        {"amount": 20000, "balance": 120000, "page": 1, "row": 2},
+    ]
+    with pytest.raises(BalanceCheckError) as exc_info:
+        check_running_balance(rows, initial_balance=0)
+
+    err = exc_info.value
+    assert err.row == 1
+    assert err.page == 1
+    assert err.prev_balance == 0
+    assert err.amount == 50000
+    assert err.expected_balance == 50000
+    assert err.actual_balance == 100000
+
+
 def test_cluster_words_and_match_column():
     words = [
         {"text": "01", "top": 10.0, "x0": 20.0, "x1": 30.0},

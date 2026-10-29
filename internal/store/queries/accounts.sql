@@ -2,6 +2,22 @@
 SELECT * FROM accounts
 ORDER BY id ASC;
 
+-- name: ListAccountsWithLastImport :many
+SELECT
+    a.id,
+    a.provider,
+    a.account_no,
+    a.name,
+    a.kind,
+    a.is_own,
+    a.tracked,
+    MAX(i.imported_at) AS last_imported_at,
+    MAX(i.period_end) AS imported_upto
+FROM accounts a
+LEFT JOIN imports i ON a.id = i.account_id
+GROUP BY a.id
+ORDER BY a.id ASC;
+
 -- name: GetAccountByID :one
 SELECT * FROM accounts
 WHERE id = ? LIMIT 1;
