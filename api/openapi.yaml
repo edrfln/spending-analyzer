@@ -310,6 +310,107 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/rules/{id}:
+    get:
+      summary: Get categorization rule by ID
+      operationId: getApiRulesId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Category rule details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryRule'
+        '404':
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Update categorization rule by ID
+      operationId: putApiRulesId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCategoryRuleRequest'
+      responses:
+        '200':
+          description: Updated category rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryRule'
+        '400':
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Delete categorization rule by ID
+      operationId: deleteApiRulesId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Category rule deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteCategoryRuleResponse'
+        '404':
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/categories:
     get:
       summary: List all categories with palette colors
@@ -963,5 +1064,41 @@ components:
           type: integer
         deleted_transactions_count:
           type: integer
+        message:
+          type: string
+
+    UpdateCategoryRuleRequest:
+      type: object
+      properties:
+        pattern:
+          type: string
+        category_id:
+          type: integer
+          format: int64
+        match_field:
+          type: string
+        priority:
+          type: integer
+        platform_id:
+          type: integer
+          format: int64
+          nullable: true
+        merchant_id:
+          type: integer
+          format: int64
+          nullable: true
+        kind_override:
+          type: string
+          nullable: true
+
+    DeleteCategoryRuleResponse:
+      type: object
+      required:
+        - deleted_rule_id
+        - message
+      properties:
+        deleted_rule_id:
+          type: integer
+          format: int64
         message:
           type: string

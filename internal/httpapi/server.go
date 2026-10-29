@@ -126,6 +126,12 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 	// 4. Ingest via Ingest Service
 	result, err := s.ingest.ImportBytes(ctx, accountID, filename, fileBytes)
 	if err != nil {
+		s.logger.Warn("statement import failed",
+			slog.String("file", filename),
+			slog.Int("bytes", len(fileBytes)),
+			slog.Int64("account_id", accountID),
+			slog.String("error", err.Error()),
+		)
 		// Mandatory Balance Error check -> HTTP 422
 		if balErr, ok := ingest.AsBalanceError(err); ok {
 			msg := balErr.Message
@@ -717,6 +723,222 @@ func (s *Server) PostApiRules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, responseRule)
+}
+
+// GetApiRulesId retrieves a single categorization rule by ID.
+// (GET /api/rules/{id})
+func (s *Server) GetApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+	rules, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
+	if err != nil {
+		s.logger.Error("failed to query rule details", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to retrieve rule")
+		return
+	}
+
+	for _, rd := range rules {
+		if rd.ID == id {
+			rule := gen.CategoryRule{
+				Id:         rd.ID,
+				Priority:   int(rd.Priority),
+				MatchField: rd.MatchField,
+				Pattern:    rd.Pattern,
+			}
+			if rd.CategoryID.Valid {
+				v := rd.CategoryID.Int64
+				rule.CategoryId = &v
+			}
+			if rd.CategoryName.Valid {
+				rule.CategoryName = &rd.CategoryName.String
+			}
+			if rd.PlatformID.Valid {
+				v := rd.PlatformID.Int64
+				rule.PlatformId = &v
+			}
+			if rd.PlatformName.Valid {
+				rule.PlatformName = &rd.PlatformName.String
+			}
+			if rd.MerchantID.Valid {
+				v := rd.MerchantID.Int64
+				rule.MerchantId = &v
+			}
+			if rd.MerchantName.Valid {
+				rule.MerchantName = &rd.MerchantName.String
+			}
+			if rd.KindOverride.Valid {
+				rule.KindOverride = &rd.KindOverride.String
+			}
+			writeJSON(w, http.StatusOK, rule)
+			return
+		}
+	}
+
+	writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+}
+
+// PutApiRulesId updates a categorization rule by ID and triggers pipeline recompute.
+// (PUT /api/rules/{id})
+func (s *Server) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+	existing, err := s.store.Queries().GetCategoryRuleByID(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+		return
+	}
+
+	var req gen.UpdateCategoryRuleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+		return
+	}
+
+	priority := existing.Priority
+	if req.Priority != nil {
+		priority = int64(*req.Priority)
+	}
+
+	matchField := existing.MatchField
+	if req.MatchField != nil && strings.TrimSpace(*req.MatchField) != "" {
+		matchField = strings.TrimSpace(*req.MatchField)
+	}
+
+	pattern := existing.Pattern
+	if req.Pattern != nil && strings.TrimSpace(*req.Pattern) != "" {
+		pattern = strings.TrimSpace(*req.Pattern)
+	}
+
+	categoryID := existing.CategoryID
+	if req.CategoryId != nil {
+		if *req.CategoryId > 0 {
+			categoryID = sql.NullInt64{Int64: *req.CategoryId, Valid: true}
+		} else {
+			categoryID = sql.NullInt64{}
+		}
+	}
+
+	platformID := existing.PlatformID
+	if req.PlatformId != nil {
+		if *req.PlatformId > 0 {
+			platformID = sql.NullInt64{Int64: *req.PlatformId, Valid: true}
+		} else {
+			platformID = sql.NullInt64{}
+		}
+	}
+
+	merchantID := existing.MerchantID
+	if req.MerchantId != nil {
+		if *req.MerchantId > 0 {
+			merchantID = sql.NullInt64{Int64: *req.MerchantId, Valid: true}
+		} else {
+			merchantID = sql.NullInt64{}
+		}
+	}
+
+	kindOverride := existing.KindOverride
+	if req.KindOverride != nil {
+		trimmed := strings.TrimSpace(*req.KindOverride)
+		if trimmed != "" {
+			kindOverride = sql.NullString{String: trimmed, Valid: true}
+		} else {
+			kindOverride = sql.NullString{}
+		}
+	}
+
+	updated, err := s.store.Queries().UpdateCategoryRule(ctx, sqlc.UpdateCategoryRuleParams{
+		ID:           id,
+		Priority:     priority,
+		MatchField:   matchField,
+		Pattern:      pattern,
+		CategoryID:   categoryID,
+		PlatformID:   platformID,
+		MerchantID:   merchantID,
+		KindOverride: kindOverride,
+	})
+	if err != nil {
+		s.logger.Error("failed to update category rule", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("updating rule: %v", err))
+		return
+	}
+
+	if s.enrich != nil {
+		if err := s.enrich.RecomputeAll(ctx); err != nil {
+			s.logger.Warn("recompute after updating rule failed", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		}
+	}
+
+	// Retrieve joined details
+	details, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
+	for _, rd := range details {
+		if rd.ID == updated.ID {
+			rule := gen.CategoryRule{
+				Id:         rd.ID,
+				Priority:   int(rd.Priority),
+				MatchField: rd.MatchField,
+				Pattern:    rd.Pattern,
+			}
+			if rd.CategoryID.Valid {
+				v := rd.CategoryID.Int64
+				rule.CategoryId = &v
+			}
+			if rd.CategoryName.Valid {
+				rule.CategoryName = &rd.CategoryName.String
+			}
+			if rd.PlatformID.Valid {
+				v := rd.PlatformID.Int64
+				rule.PlatformId = &v
+			}
+			if rd.PlatformName.Valid {
+				rule.PlatformName = &rd.PlatformName.String
+			}
+			if rd.MerchantID.Valid {
+				v := rd.MerchantID.Int64
+				rule.MerchantId = &v
+			}
+			if rd.MerchantName.Valid {
+				rule.MerchantName = &rd.MerchantName.String
+			}
+			if rd.KindOverride.Valid {
+				rule.KindOverride = &rd.KindOverride.String
+			}
+			writeJSON(w, http.StatusOK, rule)
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, gen.CategoryRule{
+		Id:         updated.ID,
+		Priority:   int(updated.Priority),
+		MatchField: updated.MatchField,
+		Pattern:    updated.Pattern,
+	})
+}
+
+// DeleteApiRulesId deletes a categorization rule by ID and triggers pipeline recompute.
+// (DELETE /api/rules/{id})
+func (s *Server) DeleteApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+	_, err := s.store.Queries().GetCategoryRuleByID(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+		return
+	}
+
+	if err := s.store.Queries().DeleteCategoryRule(ctx, id); err != nil {
+		s.logger.Error("failed to delete category rule", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("deleting rule %d: %v", id, err))
+		return
+	}
+
+	if s.enrich != nil {
+		if err := s.enrich.RecomputeAll(ctx); err != nil {
+			s.logger.Warn("recompute after deleting rule failed", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, gen.DeleteCategoryRuleResponse{
+		DeletedRuleId: id,
+		Message:       fmt.Sprintf("Rule %d deleted successfully", id),
+	})
 }
 
 // PatchApiTransactionsId updates a transaction's enrichment/category with manual flag set.
