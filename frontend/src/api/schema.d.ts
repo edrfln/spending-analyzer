@@ -179,6 +179,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Month-at-a-glance totals, monthly trend and top categories/merchants */
+        get: operations["getApiSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -445,6 +462,50 @@ export interface components {
             /** Format: int64 */
             deleted_rule_id: number;
             message: string;
+        };
+        SummaryMonth: {
+            /** @description Month in YYYY-MM form */
+            month: string;
+            /**
+             * Format: int64
+             * @description Real spending, identical to the Breakdown total for the month (fees folded, one-offs excluded)
+             */
+            spend_minor: number;
+            /**
+             * Format: int64
+             * @description Incoming transactions classified as income
+             */
+            income_minor: number;
+            /**
+             * Format: int64
+             * @description Net amount moved into savings (bluSaving); negative when more was withdrawn than added
+             */
+            saved_minor: number;
+            /**
+             * Format: int64
+             * @description income_minor minus spend_minor
+             */
+            net_minor: number;
+            /** @description Number of spending transactions */
+            transaction_count: number;
+        };
+        SummaryResponse: {
+            /** @description Selected month (YYYY-MM) */
+            month: string;
+            /** @description False when no transactions have been imported at all */
+            has_data: boolean;
+            /** @description Earliest month with transactions (YYYY-MM) */
+            first_month?: string | null;
+            /** @description Latest month with transactions (YYYY-MM) */
+            latest_month?: string | null;
+            current: components["schemas"]["SummaryMonth"];
+            previous: components["schemas"]["SummaryMonth"];
+            /** @description One entry per month, oldest first, ending at the selected month */
+            trend: components["schemas"]["SummaryMonth"][];
+            /** @description Up to 5 biggest spending categories in the selected month */
+            top_categories: components["schemas"]["BreakdownGroup"][];
+            /** @description Up to 5 biggest merchants or payees in the selected month */
+            top_merchants: components["schemas"]["BreakdownGroup"][];
         };
     };
     responses: never;
@@ -1077,6 +1138,49 @@ export interface operations {
                 };
             };
             /** @description Invalid date range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiSummary: {
+        parameters: {
+            query?: {
+                /** @description Month to summarise (YYYY-MM). Defaults to the latest month that has transactions */
+                month?: string;
+                /** @description Number of months in the trend, ending at the selected month */
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summary for the selected month */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryResponse"];
+                };
+            };
+            /** @description Invalid query parameters */
             400: {
                 headers: {
                     [name: string]: unknown;

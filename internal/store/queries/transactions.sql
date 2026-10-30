@@ -157,3 +157,10 @@ WHERE e.kind = 'fee' AND e.parent_transaction_id IS NOT NULL;
 -- name: DeleteTransaction :exec
 DELETE FROM transactions
 WHERE id = ?;
+
+-- name: GetTransactionDateBounds :one
+-- posted_at carries the statement's local offset, so the first 10 characters are the local date.
+SELECT
+    CAST(COALESCE(MIN(SUBSTR(posted_at, 1, 10)), '') AS TEXT) AS first_date,
+    CAST(COALESCE(MAX(SUBSTR(posted_at, 1, 10)), '') AS TEXT) AS last_date
+FROM transactions;
