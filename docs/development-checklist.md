@@ -16,7 +16,7 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 | **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Completed | `phase-5-enrichment` | [`9be6f13`](..) |
 | **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Completed | `phase-6-reports` | `78a9509` |
 | **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | Completed | `phase-7-frontend` | `a3db86d` |
-| **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Completed | `phase-8-ops` | Pending |
+| **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Completed | `phase-8-ops` | `b1b9835` |
 
 ---
 
@@ -205,6 +205,16 @@ A phase-by-phase tracking and verification checklist for building the **Spending
   - [x] Docker image builds and runs cleanly for amd64 and arm64 (healthcheck healthy, PDF + CSV imports via API)
   - [x] `litestream restore` successfully restores database from backup (S3-compatible server, volume deleted, 86/86 transactions restored)
   - [x] Service worker activates, caches shell + hashed assets, never caches `/api`, app renders offline (headless Chromium)
+
+---
+
+### Continuous Integration
+- [x] GitHub Actions workflow (`.github/workflows/ci.yml`) on pushes to `main` and all PRs:
+  - [x] Go: `go vet` + `go test ./...` (with uv/Python 3.12 for parser subprocess tests)
+  - [x] Python parsers: `pytest`
+  - [x] Frontend: `npm ci`, typecheck + build, fails if committed `internal/httpapi/web/dist` is stale
+  - [x] Docker: multi-arch build (`linux/amd64`, `linux/arm64`) of `deploy/Dockerfile`, no push
+- [ ] **Verification**: first workflow run green on GitHub
 
 ---
 
