@@ -53,6 +53,9 @@ type ServerInterface interface {
 	// PutApiRulesId Update categorization rule by ID
 	// (PUT /api/rules/{id})
 	PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
+	// GetApiSummary Month-at-a-glance totals, monthly trend and top categories/merchants
+	// (GET /api/summary)
+	GetApiSummary(w http.ResponseWriter, r *http.Request, params GetApiSummaryParams)
 	// GetApiTransactions List paginated and filtered transactions
 	// (GET /api/transactions)
 	GetApiTransactions(w http.ResponseWriter, r *http.Request, params GetApiTransactionsParams)
@@ -140,6 +143,12 @@ func (_ Unimplemented) GetApiRulesId(w http.ResponseWriter, r *http.Request, id 
 // PutApiRulesId Update categorization rule by ID
 // (PUT /api/rules/{id})
 func (_ Unimplemented) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetApiSummary Month-at-a-glance totals, monthly trend and top categories/merchants
+// (GET /api/summary)
+func (_ Unimplemented) GetApiSummary(w http.ResponseWriter, r *http.Request, params GetApiSummaryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -542,6 +551,52 @@ func (siw *ServerInterfaceWrapper) PutApiRulesId(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetApiSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetApiSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetApiSummaryParams
+
+	// ------------- Optional query parameter "month" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "month", r.URL.Query(), &params.Month, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "month"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "months" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "months", r.URL.Query(), &params.Months, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "months"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "months", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApiSummary(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetApiTransactions operation middleware
 func (siw *ServerInterfaceWrapper) GetApiTransactions(w http.ResponseWriter, r *http.Request) {
 
@@ -836,6 +891,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/not-counted", wrapper.GetApiNotCounted)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/summary", wrapper.GetApiSummary)
 	})
 
 	return r
