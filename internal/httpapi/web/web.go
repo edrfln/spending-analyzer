@@ -3,12 +3,25 @@ package web
 import (
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"strings"
 )
 
 //go:embed all:dist
 var distFS embed.FS
+
+func init() {
+	// Slim container images ship without /etc/mime.types, so register the PWA manifest type explicitly.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
+
+// noCachePaths must always be revalidated so new deploys reach installed PWAs.
+var noCachePaths = map[string]bool{
+	"index.html":           true,
+	"sw.js":                true,
+	"manifest.webmanifest": true,
+}
 
 // Handler returns an http.Handler that serves the embedded SPA.
 // Non-API routes serve static assets if present, falling back to index.html for client-side routing.
@@ -38,6 +51,9 @@ func Handler() http.Handler {
 		f, err := sub.Open(cleanPath)
 		if err == nil {
 			_ = f.Close()
+			if noCachePaths[cleanPath] {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
@@ -46,6 +62,7 @@ func Handler() http.Handler {
 		r2 := new(http.Request)
 		*r2 = *r
 		r2.URL.Path = "/"
+		w.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(w, r2)
 	})
 }

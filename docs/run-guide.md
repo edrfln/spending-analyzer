@@ -17,6 +17,7 @@ A step-by-step guide to installing, configuring, running, testing, and operating
 7. [Running Tests & Verifications](#7-running-tests--verifications)
 8. [Configuration & Environment Variables](#8-configuration--environment-variables)
 9. [Troubleshooting & Common Questions](#9-troubleshooting--common-questions)
+10. [Deploying with Docker, Litestream & Tailscale](#10-deploying-with-docker-litestream--tailscale)
 
 ---
 
@@ -286,6 +287,8 @@ The server and CLI can be configured via environment variables or a `.env` file 
 | `ENV` | `development` | Environment mode (`development` or `production`) |
 | `OWNER_NAMES` | `JOHN DOE` | Comma-separated account-holder names used to detect transfers between your own accounts |
 
+The Docker image additionally reads the `LITESTREAM_*` variables described in [section 10](#10-deploying-with-docker-litestream--tailscale).
+
 ---
 
 ## 9. Troubleshooting & Common Questions
@@ -313,4 +316,83 @@ rm -f data/spending.db data/spending.db-wal data/spending.db-shm
 ./bin/server
 ```
 The server will recreate `spending.db`, run migrations, and seed default accounts and categories automatically.
+
+---
+
+## 10. Deploying with Docker, Litestream & Tailscale
+
+The production setup is a single container that runs the Go server, the Python PDF parsers and [Litestream](https://litestream.io) (continuous SQLite backup). It listens on `127.0.0.1` only and is reached from your phone and laptop through [Tailscale](https://tailscale.com), which also provides the HTTPS the PWA needs.
+
+| File | Purpose |
+| :--- | :--- |
+| `deploy/Dockerfile` | Multi-stage build: Node builds the SPA, Go cross-compiles `server` + `spend`, runtime is Python 3.12 slim with uv |
+| `deploy/compose.yaml` | One `app` service, `restart: unless-stopped`, named `spending-data` volume mounted at `/data` |
+| `deploy/litestream.yml` | Replication config, filled from `LITESTREAM_*` environment variables |
+| `deploy/entrypoint.sh` | Restores the database from the replica on a fresh volume, then runs `litestream replicate -exec server` |
+| `deploy/.env.example` | Template for `deploy/.env` (git-ignored) |
+
+### 10.1 Configure
+
+```bash
+cp deploy/.env.example deploy/.env
+```
+
+Set `OWNER_NAMES`, and for backups the bucket settings:
+
+| Variable | Description |
+| :--- | :--- |
+| `LITESTREAM_BUCKET` | Bucket name. Leave empty to run without backups |
+| `LITESTREAM_PATH` | Key prefix inside the bucket (default `spending.db`) |
+| `LITESTREAM_ENDPOINT` | Empty for AWS S3; e.g. `https://s3.us-west-004.backblazeb2.com` for Backblaze B2 |
+| `LITESTREAM_REGION` | Bucket region, e.g. `us-west-004` for B2 |
+| `LITESTREAM_FORCE_PATH_STYLE` | `true` for MinIO and other path-style S3 servers |
+| `LITESTREAM_ACCESS_KEY_ID` / `LITESTREAM_SECRET_ACCESS_KEY` | Credentials scoped to that bucket |
+
+### 10.2 Build and run
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build
+```
+
+```bash
+docker compose -f deploy/compose.yaml logs -f app
+```
+
+The CLI is available inside the container:
+
+```bash
+docker compose -f deploy/compose.yaml exec app spend accounts
+```
+
+Multi-arch images (`linux/amd64`, `linux/arm64`, e.g. for a Raspberry Pi or ARM VPS) need a registry to push to, since the local image store can't hold a manifest list:
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile -t <registry>/spending-analyzer:latest --push .
+```
+
+### 10.3 Expose over Tailscale
+
+On the host running the container (with Tailscale installed and logged in):
+
+```bash
+tailscale serve --bg 8080
+```
+
+The app is then available at `https://<machine-name>.<tailnet>.ts.net` to devices on your tailnet only. Open it on your phone and use **Add to Home Screen** to install it as a PWA. The service worker caches only the app shell (HTML, JS, CSS, icons), never `/api`, so numbers are always live.
+
+To stop serving: `tailscale serve reset`.
+
+### 10.4 Backups and restore
+
+With `LITESTREAM_BUCKET` set, Litestream streams WAL changes every 10 s, takes a daily snapshot and keeps 7 days of history.
+
+**Automatic restore**: when the container starts with an empty `/data` volume (new host, deleted volume), the entrypoint runs `litestream restore -if-db-not-exists -if-replica-exists` before starting the server, so moving hosts is just `compose up` with the same `.env`.
+
+**Manual restore** to a local file (e.g. to inspect a backup):
+
+```bash
+docker compose -f deploy/compose.yaml run --rm --entrypoint litestream app restore -o /data/restored.db /data/spending.db
+```
+
+Uploaded statement files in `/data/uploads` are not replicated; the database holds all parsed transactions.
 
