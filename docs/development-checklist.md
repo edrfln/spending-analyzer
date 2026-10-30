@@ -218,6 +218,23 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 
 ---
 
+### Summary Dashboard
+- [x] `GET /api/summary?month=YYYY-MM&months=N` (`internal/report/summary.go`):
+  - [x] Defaults to the latest month with transactions (not today's month)
+  - [x] Spend and spend count reuse `GetBreakdown` so they always equal the Breakdown total
+  - [x] Income (kind `income`), net (income − spend) and saved (net flow into bluSaving)
+  - [x] N-month trend ending at the selected month, plus top 5 categories and merchants
+- [x] Summary tab is the first tab and landing page (`frontend/src/features/summary/SummaryView.tsx`):
+  - [x] Month switcher bounded by the first/latest imported month; hero sentence vs previous month
+  - [x] Spent / Income / Net / Saved tiles with change vs previous month
+  - [x] Spending vs income bar chart (palette validated: CVD ΔE 24.7, ≥ 3:1 contrast), hover tooltip, tap a month to open it, table view
+  - [x] Top merchants open Transactions filtered to that merchant; Back returns to Summary
+- [x] **Verification**:
+  - [x] Table-driven Go tests (`summary_test.go`): Breakdown parity, trend windows, invalid params, empty database
+  - [x] Sep 2026 on live data matches Breakdown exactly (Rp6.989.813, 44 transactions)
+
+---
+
 ## Core Rules & Invariants
 1. **Privacy & Security**: Never commit real statement files or SQLite databases to git. Redact names and account numbers in committed test data.
 2. **Code Generation**: Never hand-edit `internal/store/sqlc/`, `internal/httpapi/gen/`, or frontend types; update schemas and run `task gen`.

@@ -1305,6 +1305,19 @@ func (s *Server) GetApiNotCounted(w http.ResponseWriter, r *http.Request, params
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// GetApiSummary handles the month-at-a-glance dashboard.
+// (GET /api/summary)
+func (s *Server) GetApiSummary(w http.ResponseWriter, r *http.Request, params gen.GetApiSummaryParams) {
+	ctx := r.Context()
+	resp, err := s.report.GetSummary(ctx, params)
+	if err != nil {
+		s.logger.Error("failed to get summary", slog.String("error", err.Error()))
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // rulePatternFor is the text a rule saved from a transaction matches: the counterparty
 // name when known, otherwise the merchant part of the description without reference
 // numbers (a full raw description would only ever match that one transaction).

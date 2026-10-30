@@ -1,8 +1,8 @@
 import React from 'react';
-import { PieChart, List, FileText, SlidersHorizontal } from 'lucide-react';
+import { LayoutDashboard, PieChart, List, FileText, SlidersHorizontal } from 'lucide-react';
 import { haptic } from '../lib/format';
 
-export type TabType = 'breakdown' | 'transactions' | 'imports' | 'rules';
+export type TabType = 'summary' | 'breakdown' | 'transactions' | 'imports' | 'rules';
 
 interface LayoutProps {
   currentTab: TabType;
@@ -11,6 +11,7 @@ interface LayoutProps {
 }
 
 const TABS: { id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'summary', label: 'Summary', icon: LayoutDashboard },
   { id: 'breakdown', label: 'Breakdown', icon: PieChart },
   { id: 'transactions', label: 'Transactions', icon: List },
   { id: 'imports', label: 'Imports', icon: FileText },
