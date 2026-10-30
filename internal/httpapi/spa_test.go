@@ -87,4 +87,27 @@ func TestSPA_EmbeddedServing(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
 		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 	})
+
+	// 6. PWA shell files are served with correct types and are never cached long-term
+	t.Run("PWA_ManifestAndServiceWorker", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
+		assert.Equal(t, "application/manifest+json", rec.Header().Get("Content-Type"))
+		assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+		body, _ := io.ReadAll(rec.Body)
+		assert.Contains(t, string(body), `"theme_color": "#EDF0EA"`)
+
+		req = httptest.NewRequest(http.MethodGet, "/sw.js", nil)
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
+		assert.Contains(t, rec.Header().Get("Content-Type"), "javascript")
+		assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+		body, _ = io.ReadAll(rec.Body)
+		assert.Contains(t, string(body), "/api")
+	})
 }

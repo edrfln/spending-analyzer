@@ -1,0 +1,20 @@
+# Keep the build context small and free of private data
+.git
+.agents
+.claude
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+bin
+tmp
+data
+*.db*
+*.sqlite*
+**/private/
+testdata
+.env
+.env.*
+# Rebuilt inside the image from frontend/
+internal/httpapi/web/dist
+frontend/dist
