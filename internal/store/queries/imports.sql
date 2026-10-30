@@ -27,3 +27,31 @@ DELETE FROM imports;
 
 -- name: CountImports :one
 SELECT COUNT(*) FROM imports;
+
+-- name: LinkImportTransaction :exec
+INSERT INTO import_transactions (import_id, transaction_id)
+VALUES (?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: CountImportTransactions :one
+SELECT COUNT(*) FROM import_transactions
+WHERE import_id = ?;
+
+-- name: CountTransactionsPerImport :many
+SELECT import_id, COUNT(*) AS row_count
+FROM import_transactions
+GROUP BY import_id;
+
+-- name: ReassignSharedImportTransactions :exec
+-- Moves rows owned by the given import to another import that also contains
+-- them, so the cascade from deleting the import leaves them in place.
+UPDATE transactions
+SET import_id = (
+    SELECT MIN(it.import_id) FROM import_transactions it
+    WHERE it.transaction_id = transactions.id AND it.import_id != sqlc.arg(import_id)
+)
+WHERE import_id = sqlc.arg(import_id)
+  AND EXISTS (
+    SELECT 1 FROM import_transactions it
+    WHERE it.transaction_id = transactions.id AND it.import_id != sqlc.arg(import_id)
+  );

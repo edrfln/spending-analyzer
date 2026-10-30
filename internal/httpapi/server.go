@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -58,7 +59,9 @@ func NewServer(st *store.Store, ingestSvc *ingest.Service, logger *slog.Logger, 
 	s := &Server{
 		store:  st,
 		ingest: ingestSvc,
-		enrich: enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JANE DOE"}),
+		// Owner names come from configuration; callers that need self-transfer
+		// detection pass a configured pipeline via WithEnrichPipeline.
+		enrich: enrich.NewPipeline(st, nil, nil),
 		report: report.NewService(st),
 		logger: logger,
 	}
@@ -73,9 +76,15 @@ func NewServer(st *store.Store, ingestSvc *ingest.Service, logger *slog.Logger, 
 func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// 1. Parse multipart form with 32MB limit
-	const maxMultipartMemory = 32 << 20 // 32 MB
+	// 1. Parse multipart form, capping the whole request body so oversized
+	// uploads are rejected before they are buffered.
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+multipartOverheadBytes)
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("statement file must be at most %d MB", maxUploadBytes>>20))
+			return
+		}
 		writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("invalid multipart form: %v", err))
 		return
 	}
@@ -100,6 +109,10 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(fileBytes) == 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "statement file is empty")
+		return
+	}
+	if len(fileBytes) > maxUploadBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("statement file must be at most %d MB", maxUploadBytes>>20))
 		return
 	}
 
@@ -185,17 +198,21 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 5. Trigger automatic enrichment recompute
-	if s.enrich != nil {
-		if err := s.enrich.RecomputeAll(ctx); err != nil {
+	// 5. Trigger automatic enrichment recompute (a duplicate file changes nothing)
+	if !result.Duplicate {
+		if err := s.recompute(ctx); err != nil {
 			s.logger.Error("enrichment recompute failed after import", slog.String("error", err.Error()))
 			writeError(w, http.StatusInternalServerError, "enrichment_failed", "statement imported but enrichment failed; re-upload the file to retry")
 			return
 		}
 	}
 
-	// 6. Success -> HTTP 201 Created
-	writeJSON(w, http.StatusCreated, gen.ImportResult{
+	// 6. Success -> HTTP 201 Created, or 200 OK when the file was already imported
+	status := http.StatusCreated
+	if result.Duplicate {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, gen.ImportResult{
 		Id:             result.ImportID,
 		AccountId:      result.AccountID,
 		AccountName:    result.AccountName,
@@ -218,11 +235,19 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 	ctx := r.Context()
 
 	limit := 50
-	if params.Limit != nil && *params.Limit > 0 {
+	if params.Limit != nil {
+		if *params.Limit < 1 || *params.Limit > maxPageLimit {
+			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("limit must be between 1 and %d", maxPageLimit))
+			return
+		}
 		limit = *params.Limit
 	}
 	offset := 0
-	if params.Offset != nil && *params.Offset > 0 {
+	if params.Offset != nil {
+		if *params.Offset < 0 {
+			writeError(w, http.StatusBadRequest, "bad_request", "offset must not be negative")
+			return
+		}
 		offset = *params.Offset
 	}
 
@@ -242,6 +267,17 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 	accountMap := make(map[int64]sqlc.Account, len(accounts))
 	for _, acct := range accounts {
 		accountMap[acct.ID] = acct
+	}
+
+	rowCounts, err := s.store.Queries().CountTransactionsPerImport(ctx)
+	if err != nil {
+		s.logger.Error("failed to count import rows", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list imports")
+		return
+	}
+	rowCountByImport := make(map[int64]int, len(rowCounts))
+	for _, rc := range rowCounts {
+		rowCountByImport[rc.ImportID] = int(rc.RowCount)
 	}
 
 	total := len(imports)
@@ -266,12 +302,8 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 			provider = &p
 		}
 
-		var totalRows *int
-		txs, err := s.store.Queries().ListTransactionsByImport(ctx, imp.ID)
-		if err == nil {
-			count := len(txs)
-			totalRows = &count
-		}
+		count := rowCountByImport[imp.ID]
+		totalRows := &count
 
 		item := gen.ImportHistoryItem{
 			Id:             imp.ID,
@@ -297,30 +329,17 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 func (s *Server) DeleteApiImports(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	impCount, err := s.store.Queries().CountImports(ctx)
+	impCount, txCount, err := s.store.DeleteAllImports(ctx)
 	if err != nil {
-		s.logger.Error("failed to count imports before deletion", slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to count imports")
-		return
-	}
-
-	txCount, err := s.store.Queries().CountAllTransactions(ctx)
-	if err != nil {
-		s.logger.Error("failed to count transactions before deletion", slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to count transactions")
-		return
-	}
-
-	if err := s.store.Queries().DeleteAllImports(ctx); err != nil {
 		s.logger.Error("failed to delete all imports", slog.String("error", err.Error()))
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to delete all imports")
 		return
 	}
 
-	if s.enrich != nil {
-		if err := s.enrich.RecomputeAll(ctx); err != nil {
-			s.logger.Warn("recompute after deleting all imports failed", slog.String("error", err.Error()))
-		}
+	if err := s.recompute(ctx); err != nil {
+		s.logger.Error("recompute after deleting all imports failed", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "enrichment_failed", "imports deleted but recalculating categories failed")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, gen.DeleteImportsResponse{
@@ -330,34 +349,33 @@ func (s *Server) DeleteApiImports(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DeleteApiImportsId deletes a single import record and cascades to its transactions and enrichments.
+// DeleteApiImportsId deletes a single import record and the transactions only it contains.
+// Transactions that an overlapping import also contains are kept.
 // (DELETE /api/imports/{id})
 func (s *Server) DeleteApiImportsId(w http.ResponseWriter, r *http.Request, id int64) {
 	ctx := r.Context()
 
-	imp, err := s.store.Queries().GetImportByID(ctx, id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("import %d not found", id))
+	if _, err := s.store.Queries().GetImportByID(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("import %d not found", id))
+			return
+		}
+		s.logger.Error("failed to look up import", slog.Int64("import_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to look up import")
 		return
 	}
 
-	txCount, err := s.store.Queries().CountTransactionsByImport(ctx, id)
+	txCount, err := s.store.DeleteImport(ctx, id)
 	if err != nil {
-		s.logger.Error("failed to count transactions for import", slog.Int64("import_id", id), slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to count transactions for import")
-		return
-	}
-
-	if err := s.store.Queries().DeleteImport(ctx, imp.ID); err != nil {
 		s.logger.Error("failed to delete import", slog.Int64("import_id", id), slog.String("error", err.Error()))
 		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("failed to delete import %d", id))
 		return
 	}
 
-	if s.enrich != nil {
-		if err := s.enrich.RecomputeAll(ctx); err != nil {
-			s.logger.Warn("recompute after deleting import failed", slog.Int64("import_id", id), slog.String("error", err.Error()))
-		}
+	if err := s.recompute(ctx); err != nil {
+		s.logger.Error("recompute after deleting import failed", slog.Int64("import_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "enrichment_failed", "import deleted but recalculating categories failed")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, gen.DeleteImportResponse{
@@ -468,6 +486,149 @@ func parseImportedUpto(v interface{}) *string {
 
 // Helpers
 
+const (
+	// maxUploadBytes caps the size of an uploaded statement file.
+	maxUploadBytes = 20 << 20 // 20 MB
+	// multipartOverheadBytes is headroom for multipart framing and form fields.
+	multipartOverheadBytes = 1 << 20
+	// maxMultipartMemory is how much of the form is held in memory before spilling to disk.
+	maxMultipartMemory = 32 << 20
+	// maxPageLimit caps the page size of list endpoints.
+	maxPageLimit = 1000
+)
+
+// validKinds lists the enrichment kinds the report service understands.
+var validKinds = map[string]bool{
+	"spend":              true,
+	"income":             true,
+	"internal_transfer":  true,
+	"untracked_transfer": true,
+	"fee":                true,
+	"cashback":           true,
+	"interest":           true,
+	"tax":                true,
+}
+
+const validKindList = "spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax"
+
+// validMatchFields lists the transaction fields a rule can match on.
+var validMatchFields = map[string]bool{
+	"raw_description":   true,
+	"counterparty_name": true,
+}
+
+// recompute re-runs the enrichment pipeline, if one is configured.
+func (s *Server) recompute(ctx context.Context) error {
+	if s.enrich == nil {
+		return nil
+	}
+	return s.enrich.RecomputeAll(ctx)
+}
+
+// checkRefs verifies that each set category, platform and merchant ID exists.
+// It returns a client-facing message for a missing reference, or an error if
+// the lookup itself failed.
+func (s *Server) checkRefs(ctx context.Context, catID, platID, merchID sql.NullInt64) (string, error) {
+	q := s.store.Queries()
+	if catID.Valid {
+		if _, err := q.GetCategoryByID(ctx, catID.Int64); errors.Is(err, sql.ErrNoRows) {
+			return fmt.Sprintf("category %d does not exist", catID.Int64), nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	if platID.Valid {
+		if _, err := q.GetPlatformByID(ctx, platID.Int64); errors.Is(err, sql.ErrNoRows) {
+			return fmt.Sprintf("platform %d does not exist", platID.Int64), nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	if merchID.Valid {
+		if _, err := q.GetMerchantByID(ctx, merchID.Int64); errors.Is(err, sql.ErrNoRows) {
+			return fmt.Sprintf("merchant %d does not exist", merchID.Int64), nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+// validateRule checks a rule's fields and references, writing a 400 or 500
+// response and returning false when they are not valid.
+func (s *Server) validateRule(w http.ResponseWriter, ctx context.Context, matchField string, kindOverride sql.NullString, catID, platID, merchID sql.NullInt64) bool {
+	if !validMatchFields[matchField] {
+		writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("invalid match_field %q; must be raw_description or counterparty_name", matchField))
+		return false
+	}
+	if kindOverride.Valid && !validKinds[kindOverride.String] {
+		writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("invalid kind_override %q; must be one of %s", kindOverride.String, validKindList))
+		return false
+	}
+	msg, err := s.checkRefs(ctx, catID, platID, merchID)
+	if err != nil {
+		s.logger.Error("failed to validate rule references", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to validate rule")
+		return false
+	}
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return false
+	}
+	return true
+}
+
+// writeRule writes the rule with the given ID, joined with its names.
+func (s *Server) writeRule(w http.ResponseWriter, ctx context.Context, status int, id int64) {
+	rules, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
+	if err != nil {
+		s.logger.Error("failed to query rule details", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to retrieve rule")
+		return
+	}
+	for _, rd := range rules {
+		if rd.ID == id {
+			writeJSON(w, status, mapRuleDetails(rd))
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+}
+
+func mapRuleDetails(rd sqlc.ListCategoryRulesWithDetailsRow) gen.CategoryRule {
+	rule := gen.CategoryRule{
+		Id:         rd.ID,
+		Priority:   int(rd.Priority),
+		MatchField: rd.MatchField,
+		Pattern:    rd.Pattern,
+	}
+	if rd.CategoryID.Valid {
+		v := rd.CategoryID.Int64
+		rule.CategoryId = &v
+	}
+	if rd.CategoryName.Valid {
+		rule.CategoryName = &rd.CategoryName.String
+	}
+	if rd.PlatformID.Valid {
+		v := rd.PlatformID.Int64
+		rule.PlatformId = &v
+	}
+	if rd.PlatformName.Valid {
+		rule.PlatformName = &rd.PlatformName.String
+	}
+	if rd.MerchantID.Valid {
+		v := rd.MerchantID.Int64
+		rule.MerchantId = &v
+	}
+	if rd.MerchantName.Valid {
+		rule.MerchantName = &rd.MerchantName.String
+	}
+	if rd.KindOverride.Valid {
+		rule.KindOverride = &rd.KindOverride.String
+	}
+	return rule
+}
+
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -549,38 +710,8 @@ func (s *Server) GetApiRules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := make([]gen.CategoryRule, 0, len(rules))
-	for _, r := range rules {
-		rule := gen.CategoryRule{
-			Id:         r.ID,
-			Priority:   int(r.Priority),
-			MatchField: r.MatchField,
-			Pattern:    r.Pattern,
-		}
-		if r.CategoryID.Valid {
-			v := r.CategoryID.Int64
-			rule.CategoryId = &v
-		}
-		if r.CategoryName.Valid {
-			rule.CategoryName = &r.CategoryName.String
-		}
-		if r.PlatformID.Valid {
-			v := r.PlatformID.Int64
-			rule.PlatformId = &v
-		}
-		if r.PlatformName.Valid {
-			rule.PlatformName = &r.PlatformName.String
-		}
-		if r.MerchantID.Valid {
-			v := r.MerchantID.Int64
-			rule.MerchantId = &v
-		}
-		if r.MerchantName.Valid {
-			rule.MerchantName = &r.MerchantName.String
-		}
-		if r.KindOverride.Valid {
-			rule.KindOverride = &r.KindOverride.String
-		}
-		items = append(items, rule)
+	for _, rd := range rules {
+		items = append(items, mapRuleDetails(rd))
 	}
 	writeJSON(w, http.StatusOK, items)
 }
@@ -614,8 +745,7 @@ func (s *Server) PostApiRules(w http.ResponseWriter, r *http.Request) {
 		matchField = strings.TrimSpace(*req.MatchField)
 	}
 
-	var catID sql.NullInt64
-	catID = sql.NullInt64{Int64: req.CategoryId, Valid: true}
+	catID := sql.NullInt64{Int64: req.CategoryId, Valid: true}
 
 	var platID sql.NullInt64
 	if req.PlatformId != nil && *req.PlatformId > 0 {
@@ -632,6 +762,10 @@ func (s *Server) PostApiRules(w http.ResponseWriter, r *http.Request) {
 		kindOverride = sql.NullString{String: strings.TrimSpace(*req.KindOverride), Valid: true}
 	}
 
+	if !s.validateRule(w, ctx, matchField, kindOverride, catID, platID, merchID) {
+		return
+	}
+
 	created, err := s.store.Queries().CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
 		Priority:     int64(priority),
 		MatchField:   matchField,
@@ -643,137 +777,23 @@ func (s *Server) PostApiRules(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.logger.Error("failed to create category rule", slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("creating rule: %v", err))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to create rule")
 		return
 	}
 
-	// Trigger pipeline recompute
-	if s.enrich != nil {
-		if err := s.enrich.RecomputeAll(ctx); err != nil {
-			s.logger.Error("enrichment recompute failed after rule creation", slog.String("error", err.Error()))
-			writeError(w, http.StatusInternalServerError, "enrichment_failed", "rule saved but recompute failed")
-			return
-		}
+	if err := s.recompute(ctx); err != nil {
+		s.logger.Error("enrichment recompute failed after rule creation", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "enrichment_failed", "rule saved but recompute failed")
+		return
 	}
 
-	// Retrieve joined details
-	details, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
-	var responseRule gen.CategoryRule
-	found := false
-	if err == nil {
-		for _, rd := range details {
-			if rd.ID == created.ID {
-				responseRule = gen.CategoryRule{
-					Id:         rd.ID,
-					Priority:   int(rd.Priority),
-					MatchField: rd.MatchField,
-					Pattern:    rd.Pattern,
-				}
-				if rd.CategoryID.Valid {
-					v := rd.CategoryID.Int64
-					responseRule.CategoryId = &v
-				}
-				if rd.CategoryName.Valid {
-					responseRule.CategoryName = &rd.CategoryName.String
-				}
-				if rd.PlatformID.Valid {
-					v := rd.PlatformID.Int64
-					responseRule.PlatformId = &v
-				}
-				if rd.PlatformName.Valid {
-					responseRule.PlatformName = &rd.PlatformName.String
-				}
-				if rd.MerchantID.Valid {
-					v := rd.MerchantID.Int64
-					responseRule.MerchantId = &v
-				}
-				if rd.MerchantName.Valid {
-					responseRule.MerchantName = &rd.MerchantName.String
-				}
-				if rd.KindOverride.Valid {
-					responseRule.KindOverride = &rd.KindOverride.String
-				}
-				found = true
-				break
-			}
-		}
-	}
-	if !found {
-		responseRule = gen.CategoryRule{
-			Id:         created.ID,
-			Priority:   int(created.Priority),
-			MatchField: created.MatchField,
-			Pattern:    created.Pattern,
-		}
-		if created.CategoryID.Valid {
-			v := created.CategoryID.Int64
-			responseRule.CategoryId = &v
-		}
-		if created.PlatformID.Valid {
-			v := created.PlatformID.Int64
-			responseRule.PlatformId = &v
-		}
-		if created.MerchantID.Valid {
-			v := created.MerchantID.Int64
-			responseRule.MerchantId = &v
-		}
-		if created.KindOverride.Valid {
-			responseRule.KindOverride = &created.KindOverride.String
-		}
-	}
-
-	writeJSON(w, http.StatusCreated, responseRule)
+	s.writeRule(w, ctx, http.StatusCreated, created.ID)
 }
 
 // GetApiRulesId retrieves a single categorization rule by ID.
 // (GET /api/rules/{id})
 func (s *Server) GetApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
-	ctx := r.Context()
-	rules, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
-	if err != nil {
-		s.logger.Error("failed to query rule details", slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to retrieve rule")
-		return
-	}
-
-	for _, rd := range rules {
-		if rd.ID == id {
-			rule := gen.CategoryRule{
-				Id:         rd.ID,
-				Priority:   int(rd.Priority),
-				MatchField: rd.MatchField,
-				Pattern:    rd.Pattern,
-			}
-			if rd.CategoryID.Valid {
-				v := rd.CategoryID.Int64
-				rule.CategoryId = &v
-			}
-			if rd.CategoryName.Valid {
-				rule.CategoryName = &rd.CategoryName.String
-			}
-			if rd.PlatformID.Valid {
-				v := rd.PlatformID.Int64
-				rule.PlatformId = &v
-			}
-			if rd.PlatformName.Valid {
-				rule.PlatformName = &rd.PlatformName.String
-			}
-			if rd.MerchantID.Valid {
-				v := rd.MerchantID.Int64
-				rule.MerchantId = &v
-			}
-			if rd.MerchantName.Valid {
-				rule.MerchantName = &rd.MerchantName.String
-			}
-			if rd.KindOverride.Valid {
-				rule.KindOverride = &rd.KindOverride.String
-			}
-			writeJSON(w, http.StatusOK, rule)
-			return
-		}
-	}
-
-	writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+	s.writeRule(w, r.Context(), http.StatusOK, id)
 }
 
 // PutApiRulesId updates a categorization rule by ID and triggers pipeline recompute.
@@ -782,7 +802,12 @@ func (s *Server) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
 	ctx := r.Context()
 	existing, err := s.store.Queries().GetCategoryRuleByID(ctx, id)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+			return
+		}
+		s.logger.Error("failed to look up rule", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to look up rule")
 		return
 	}
 
@@ -803,8 +828,12 @@ func (s *Server) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
 	}
 
 	pattern := existing.Pattern
-	if req.Pattern != nil && strings.TrimSpace(*req.Pattern) != "" {
+	if req.Pattern != nil {
 		pattern = strings.TrimSpace(*req.Pattern)
+		if pattern == "" {
+			writeError(w, http.StatusBadRequest, "bad_request", "pattern must not be empty")
+			return
+		}
 	}
 
 	categoryID := existing.CategoryID
@@ -844,7 +873,11 @@ func (s *Server) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
 		}
 	}
 
-	updated, err := s.store.Queries().UpdateCategoryRule(ctx, sqlc.UpdateCategoryRuleParams{
+	if !s.validateRule(w, ctx, matchField, kindOverride, categoryID, platformID, merchantID) {
+		return
+	}
+
+	if _, err := s.store.Queries().UpdateCategoryRule(ctx, sqlc.UpdateCategoryRuleParams{
 		ID:           id,
 		Priority:     priority,
 		MatchField:   matchField,
@@ -853,86 +886,45 @@ func (s *Server) PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
 		PlatformID:   platformID,
 		MerchantID:   merchantID,
 		KindOverride: kindOverride,
-	})
-	if err != nil {
+	}); err != nil {
 		s.logger.Error("failed to update category rule", slog.Int64("rule_id", id), slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("updating rule: %v", err))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to update rule")
 		return
 	}
 
-	if s.enrich != nil {
-		if err := s.enrich.RecomputeAll(ctx); err != nil {
-			s.logger.Warn("recompute after updating rule failed", slog.Int64("rule_id", id), slog.String("error", err.Error()))
-		}
+	if err := s.recompute(ctx); err != nil {
+		s.logger.Error("recompute after updating rule failed", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "enrichment_failed", "rule saved but recompute failed")
+		return
 	}
 
-	// Retrieve joined details
-	details, err := s.store.Queries().ListCategoryRulesWithDetails(ctx)
-	for _, rd := range details {
-		if rd.ID == updated.ID {
-			rule := gen.CategoryRule{
-				Id:         rd.ID,
-				Priority:   int(rd.Priority),
-				MatchField: rd.MatchField,
-				Pattern:    rd.Pattern,
-			}
-			if rd.CategoryID.Valid {
-				v := rd.CategoryID.Int64
-				rule.CategoryId = &v
-			}
-			if rd.CategoryName.Valid {
-				rule.CategoryName = &rd.CategoryName.String
-			}
-			if rd.PlatformID.Valid {
-				v := rd.PlatformID.Int64
-				rule.PlatformId = &v
-			}
-			if rd.PlatformName.Valid {
-				rule.PlatformName = &rd.PlatformName.String
-			}
-			if rd.MerchantID.Valid {
-				v := rd.MerchantID.Int64
-				rule.MerchantId = &v
-			}
-			if rd.MerchantName.Valid {
-				rule.MerchantName = &rd.MerchantName.String
-			}
-			if rd.KindOverride.Valid {
-				rule.KindOverride = &rd.KindOverride.String
-			}
-			writeJSON(w, http.StatusOK, rule)
-			return
-		}
-	}
-
-	writeJSON(w, http.StatusOK, gen.CategoryRule{
-		Id:         updated.ID,
-		Priority:   int(updated.Priority),
-		MatchField: updated.MatchField,
-		Pattern:    updated.Pattern,
-	})
+	s.writeRule(w, ctx, http.StatusOK, id)
 }
 
 // DeleteApiRulesId deletes a categorization rule by ID and triggers pipeline recompute.
 // (DELETE /api/rules/{id})
 func (s *Server) DeleteApiRulesId(w http.ResponseWriter, r *http.Request, id int64) {
 	ctx := r.Context()
-	_, err := s.store.Queries().GetCategoryRuleByID(ctx, id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+	if _, err := s.store.Queries().GetCategoryRuleByID(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("rule %d not found", id))
+			return
+		}
+		s.logger.Error("failed to look up rule", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to look up rule")
 		return
 	}
 
 	if err := s.store.Queries().DeleteCategoryRule(ctx, id); err != nil {
 		s.logger.Error("failed to delete category rule", slog.Int64("rule_id", id), slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("deleting rule %d: %v", id, err))
+		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("failed to delete rule %d", id))
 		return
 	}
 
-	if s.enrich != nil {
-		if err := s.enrich.RecomputeAll(ctx); err != nil {
-			s.logger.Warn("recompute after deleting rule failed", slog.Int64("rule_id", id), slog.String("error", err.Error()))
-		}
+	if err := s.recompute(ctx); err != nil {
+		s.logger.Error("recompute after deleting rule failed", slog.Int64("rule_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "enrichment_failed", "rule deleted but recompute failed")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, gen.DeleteCategoryRuleResponse{
@@ -953,11 +945,21 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 
 	txn, err := s.store.Queries().GetTransactionByID(ctx, id)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("transaction %d not found", id))
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("transaction %d not found", id))
+			return
+		}
+		s.logger.Error("failed to look up transaction", slog.Int64("transaction_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to look up transaction")
 		return
 	}
 
-	existing, _ := s.store.Queries().GetEnrichmentByTransactionID(ctx, id)
+	existing, err := s.store.Queries().GetEnrichmentByTransactionID(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.logger.Error("failed to look up enrichment", slog.Int64("transaction_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to look up transaction")
+		return
+	}
 
 	kind := "spend"
 	if existing.Kind != "" {
@@ -965,6 +967,10 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 	}
 	if req.Kind != nil && strings.TrimSpace(*req.Kind) != "" {
 		kind = strings.TrimSpace(*req.Kind)
+		if !validKinds[kind] {
+			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("invalid kind %q; must be one of %s", kind, validKindList))
+			return
+		}
 	}
 
 	catID := existing.CategoryID
@@ -985,22 +991,39 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
+	if msg, err := s.checkRefs(ctx, catID, platID, sql.NullInt64{}); err != nil {
+		s.logger.Error("failed to validate references", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to validate request")
+		return
+	} else if msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+
 	merchID := existing.MerchantID
 	if req.MerchantName != nil {
 		mName := strings.TrimSpace(*req.MerchantName)
 		if mName != "" {
 			m, err := s.store.Queries().GetMerchantByName(ctx, mName)
-			if err == nil {
+			switch {
+			case err == nil:
 				merchID = sql.NullInt64{Int64: m.ID, Valid: true}
-			} else {
+			case errors.Is(err, sql.ErrNoRows):
 				createdM, err := s.store.Queries().CreateMerchant(ctx, sqlc.CreateMerchantParams{
 					Name:              mName,
 					DefaultCategoryID: catID,
 					DefaultPlatformID: platID,
 				})
-				if err == nil {
-					merchID = sql.NullInt64{Int64: createdM.ID, Valid: true}
+				if err != nil {
+					s.logger.Error("failed to create merchant", slog.String("error", err.Error()))
+					writeError(w, http.StatusInternalServerError, "internal_error", "failed to create merchant")
+					return
 				}
+				merchID = sql.NullInt64{Int64: createdM.ID, Valid: true}
+			default:
+				s.logger.Error("failed to look up merchant", slog.String("error", err.Error()))
+				writeError(w, http.StatusInternalServerError, "internal_error", "failed to look up merchant")
+				return
 			}
 		} else {
 			merchID = sql.NullInt64{}
@@ -1017,20 +1040,18 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 	}
 
 	// Save rule if requested
-	if req.SaveRule != nil && *req.SaveRule && catID.Valid {
+	saveRule := req.SaveRule != nil && *req.SaveRule && catID.Valid
+	if saveRule {
 		pattern := strings.TrimSpace(txn.CounterpartyName)
 		if pattern == "" {
 			pattern = strings.TrimSpace(txn.RawDescription)
 		}
 		if pattern != "" {
-			_, _ = s.store.Queries().CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
-				Priority:   100,
-				MatchField: "raw_description",
-				Pattern:    pattern,
-				CategoryID: catID,
-				PlatformID: platID,
-				MerchantID: merchID,
-			})
+			if err := s.saveRuleFromTransaction(ctx, pattern, catID, platID, merchID); err != nil {
+				s.logger.Error("failed to save rule from transaction", slog.String("error", err.Error()))
+				writeError(w, http.StatusInternalServerError, "internal_error", "failed to save rule")
+				return
+			}
 		}
 	}
 
@@ -1049,22 +1070,53 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 	})
 	if err != nil {
 		s.logger.Error("failed to update enrichment", slog.String("error", err.Error()))
-		writeError(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("saving enrichment: %v", err))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to save transaction")
 		return
 	}
 
-	// If save_rule was requested, trigger pipeline recompute for other non-manual transactions
-	if req.SaveRule != nil && *req.SaveRule && s.enrich != nil {
-		_ = s.enrich.RecomputeAll(ctx)
+	// If a rule was saved, recompute so other non-manual transactions pick it up
+	if saveRule {
+		if err := s.recompute(ctx); err != nil {
+			s.logger.Error("recompute after saving rule failed", slog.Int64("transaction_id", id), slog.String("error", err.Error()))
+			writeError(w, http.StatusInternalServerError, "enrichment_failed", "transaction saved but applying the new rule failed")
+			return
+		}
 	}
 
 	updatedRow, err := s.store.Queries().GetTransactionWithEnrichment(ctx, id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		s.logger.Error("failed to reload transaction", slog.Int64("transaction_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to reload transaction")
 		return
 	}
 
 	writeJSON(w, http.StatusOK, mapGetTransactionWithEnrichment(updatedRow))
+}
+
+// saveRuleFromTransaction creates a rule for pattern unless an identical one exists.
+func (s *Server) saveRuleFromTransaction(ctx context.Context, pattern string, catID, platID, merchID sql.NullInt64) error {
+	rules, err := s.store.Queries().ListCategoryRules(ctx)
+	if err != nil {
+		return fmt.Errorf("listing rules: %w", err)
+	}
+	for _, r := range rules {
+		if strings.EqualFold(r.Pattern, pattern) && r.MatchField == "raw_description" &&
+			r.CategoryID == catID && r.PlatformID == platID && r.MerchantID == merchID && !r.KindOverride.Valid {
+			return nil
+		}
+	}
+	_, err = s.store.Queries().CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
+		Priority:   100,
+		MatchField: "raw_description",
+		Pattern:    pattern,
+		CategoryID: catID,
+		PlatformID: platID,
+		MerchantID: merchID,
+	})
+	if err != nil {
+		return fmt.Errorf("creating rule: %w", err)
+	}
+	return nil
 }
 
 // GetApiTransactions lists paginated and filtered transactions.
@@ -1177,7 +1229,11 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 	}
 
 	limit := 50
-	if params.Limit != nil && *params.Limit > 0 {
+	if params.Limit != nil {
+		if *params.Limit < 1 || *params.Limit > maxPageLimit {
+			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("limit must be between 1 and %d", maxPageLimit))
+			return
+		}
 		limit = *params.Limit
 	}
 

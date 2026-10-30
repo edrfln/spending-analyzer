@@ -329,6 +329,7 @@ export interface components {
             platform_id?: number | null;
             merchant_name?: string | null;
             is_one_off?: boolean;
+            /** @description One of spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax */
             kind?: string | null;
             /** @default false */
             save_rule: boolean;
@@ -363,7 +364,10 @@ export interface components {
             pattern: string;
             /** Format: int64 */
             category_id: number;
-            /** @default raw_description */
+            /**
+             * @description One of raw_description, counterparty_name
+             * @default raw_description
+             */
             match_field: string;
             /** @default 100 */
             priority: number;
@@ -371,6 +375,7 @@ export interface components {
             platform_id?: number | null;
             /** Format: int64 */
             merchant_id?: number | null;
+            /** @description One of spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax */
             kind_override?: string | null;
         };
         BreakdownGroup: {
@@ -494,7 +499,7 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description Statement file (Blu CSV, Jago PDF, or SeaBank PDF)
+                     * @description Statement file (Blu CSV, Jago PDF, or SeaBank PDF), at most 20 MB
                      */
                     file: string;
                     /**
@@ -506,6 +511,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description This exact file was imported before; the existing import is returned and nothing new is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
             /** @description Statement parsed and ingested successfully */
             201: {
                 headers: {
@@ -517,6 +531,15 @@ export interface operations {
             };
             /** @description Bad request or unsupported format */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Statement file is larger than 20 MB */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

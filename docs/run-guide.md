@@ -180,7 +180,8 @@ The application is structured around four primary tabs, accessible via the botto
   - Blu BCA Digital: CSV export
   - Bank Jago: Monthly history PDF
   - SeaBank: Monthly statement PDF
-  - GoPay: CSV or PDF export
+  - GoPay: not supported yet (the parser is a stub until a sample statement is available)
+  - Files larger than 20 MB are rejected
 - **Integrity Enforcement**: Every imported statement line is validated against `previous_balance + amount == balance`. If tampered or truncated, it is rejected before database insertion.
 - **Tracked Accounts Overview**: Shows which accounts are tracked, untracked, and their latest imported transaction dates.
 - **Import History**: Review past imports, row counts, duplicate counts, and timestamps.
@@ -279,11 +280,11 @@ The server and CLI can be configured via environment variables or a `.env` file 
 
 | Variable | Default Value | Description |
 | :--- | :--- | :--- |
-| `HTTP_PORT` | `8080` | Port for the HTTP API and embedded Web UI |
-| `DB_PATH` | `data/spending.db` | Path to the SQLite database file (`:memory:` for testing) |
-| `UPLOADS_DIR` | `data/uploads` | Directory for storing uploaded raw statement files |
-| `PARSERS_DIR` | `./parsers` | Path to the Python PDF parsers directory |
+| `HOST` | `127.0.0.1` | Bind address. The API has no authentication, so keep it on loopback unless behind a trusted proxy |
+| `PORT` | `8080` | Port for the HTTP API and embedded Web UI |
+| `DB_PATH` | `data/spending.db` | Path to the SQLite database file. Uploaded statements are stored in an `uploads/` folder next to it |
 | `ENV` | `development` | Environment mode (`development` or `production`) |
+| `OWNER_NAMES` | `JOHN DOE` | Comma-separated account-holder names used to detect transfers between your own accounts |
 
 ---
 
@@ -292,7 +293,7 @@ The server and CLI can be configured via environment variables or a `.env` file 
 ### Q: Port 8080 is already in use
 **Solution**: Start the server on a different port:
 ```bash
-HTTP_PORT=9090 ./bin/server
+PORT=9090 ./bin/server
 ```
 Then visit `http://localhost:9090`.
 

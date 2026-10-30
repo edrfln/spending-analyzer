@@ -107,7 +107,7 @@ func TestChallenger_AdversarialUploadInputs(t *testing.T) {
 	})
 
 	t.Run("MassivePayload_Exceeding32MB_NoPanicOrLeak", func(t *testing.T) {
-		// Create a 33 MB payload exceeding the 32MB maxMultipartMemory threshold
+		// Create a 33 MB payload exceeding the 20 MB upload cap
 		const size33MB = 33 * 1024 * 1024
 		massiveData := make([]byte, size33MB)
 		for i := 0; i < 1024; i++ {
@@ -125,10 +125,10 @@ func TestChallenger_AdversarialUploadInputs(t *testing.T) {
 		res := rec.Result()
 		defer res.Body.Close()
 
-		assert.Equal(t, http.StatusBadRequest, res.StatusCode)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode)
 		var errResp gen.ErrorResponse
 		require.NoError(t, json.NewDecoder(res.Body).Decode(&errResp))
-		assert.Equal(t, "unsupported_format", errResp.Error)
+		assert.Equal(t, "file_too_large", errResp.Error)
 
 		// Verify zero-write and zero-leak in uploadsDir
 		files, err := os.ReadDir(rig.uploadsDir)
@@ -317,7 +317,7 @@ func TestChallenger_Idempotency_And_AccountOverride(t *testing.T) {
 	req2 := createMultipartRequest(t, "/api/imports", "file", "blu_sept_2026.csv", data, nil)
 	rec2 := httptest.NewRecorder()
 	rig.router.ServeHTTP(rec2, req2)
-	require.Equal(t, http.StatusCreated, rec2.Result().StatusCode)
+	require.Equal(t, http.StatusOK, rec2.Result().StatusCode, "Duplicate upload creates nothing, so it returns 200")
 
 	var res2 gen.ImportResult
 	require.NoError(t, json.NewDecoder(rec2.Result().Body).Decode(&res2))

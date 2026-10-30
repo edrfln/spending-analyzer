@@ -1,6 +1,6 @@
 # Spending Analyzer
 
-A personal web app that imports bank and e-wallet statements (Blu CSV, Jago PDF, SeaBank PDF, GoPay) and shows true spending broken down by Category › Platform › Merchant, automatically canceling out internal self-transfers between own accounts.
+A personal web app that imports bank and e-wallet statements (Blu CSV, Jago PDF, SeaBank PDF; GoPay is planned) and shows true spending broken down by Category › Platform › Merchant, automatically canceling out internal self-transfers between own accounts.
 
 ## Features
 

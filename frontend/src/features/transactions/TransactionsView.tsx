@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, ChevronDown } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -70,6 +70,15 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   // Transactions list
   const [transactions, setTransactions] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  // Incremented per load so a slower, older response cannot overwrite a newer one
+  const loadSeq = useRef(0);
+
+  // Wait for typing to pause before searching
+  const [debouncedSearch, setDebouncedSearch] = useState<string>(searchQuery);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Load categories and accounts
   useEffect(() => {
@@ -88,44 +97,55 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   // Fetch transactions
   const loadTransactions = async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const queryParams: any = {
         from,
         to,
-        limit: 300,
+        limit: 500,
       };
       if (selectedKind && selectedKind !== 'oneoff') {
         queryParams.kind = selectedKind;
       }
-      if (searchQuery.trim()) {
-        queryParams.q = searchQuery.trim();
+      if (debouncedSearch.trim()) {
+        queryParams.q = debouncedSearch.trim();
       }
       if (selectedAccount.trim()) {
         queryParams.account = selectedAccount.trim();
       }
 
-      const res = await apiClient.GET('/api/transactions', {
-        params: { query: queryParams },
-      });
-
-      if (res.data) {
-        let rows = res.data.items || [];
-        if (selectedKind === 'oneoff') {
-          rows = rows.filter((t: any) => t.enrichment?.is_one_off);
+      // Follow the cursor until every page of the period is loaded
+      let rows: any[] = [];
+      let cursor: string | undefined;
+      do {
+        const res = await apiClient.GET('/api/transactions', {
+          params: { query: cursor ? { ...queryParams, cursor } : queryParams },
+        });
+        if (seq !== loadSeq.current) return;
+        if (res.error || !res.data) {
+          showToast(`Failed to load transactions: ${res.error?.message || 'Error'}`);
+          return;
         }
-        setTransactions(rows);
+        rows = rows.concat(res.data.items || []);
+        cursor = res.data.has_more ? res.data.next_cursor || undefined : undefined;
+      } while (cursor);
+
+      if (selectedKind === 'oneoff') {
+        rows = rows.filter((t: any) => t.enrichment?.is_one_off);
       }
+      setTransactions(rows);
     } catch (err) {
       console.error('Failed to load transactions', err);
+      if (seq === loadSeq.current) showToast('Failed to load transactions.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadTransactions();
-  }, [from, to, selectedKind, selectedAccount, searchQuery]);
+  }, [from, to, selectedKind, selectedAccount, debouncedSearch]);
 
   // Group by date
   const groupedDays = useMemo(() => {
@@ -151,7 +171,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     if (!activeTx) return;
     setSaving(true);
     try {
-      await apiClient.PATCH('/api/transactions/{id}', {
+      const res = await apiClient.PATCH('/api/transactions/{id}', {
         params: { path: { id: activeTx.id } },
         body: {
           category_id: chosenCatId,
@@ -159,6 +179,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           save_rule: saveAsRule,
         },
       });
+      if (res.error) {
+        showToast(`Failed to update: ${res.error.message || 'Error'}`);
+        return;
+      }
 
       setActiveTx(null);
       await loadTransactions();

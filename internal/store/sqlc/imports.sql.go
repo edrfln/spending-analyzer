@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const countImportTransactions = `-- name: CountImportTransactions :one
+SELECT COUNT(*) FROM import_transactions
+WHERE import_id = ?
+`
+
+func (q *Queries) CountImportTransactions(ctx context.Context, importID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countImportTransactions, importID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countImports = `-- name: CountImports :one
 SELECT COUNT(*) FROM imports
 `
@@ -19,6 +31,40 @@ func (q *Queries) CountImports(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countTransactionsPerImport = `-- name: CountTransactionsPerImport :many
+SELECT import_id, COUNT(*) AS row_count
+FROM import_transactions
+GROUP BY import_id
+`
+
+type CountTransactionsPerImportRow struct {
+	ImportID int64 `json:"import_id"`
+	RowCount int64 `json:"row_count"`
+}
+
+func (q *Queries) CountTransactionsPerImport(ctx context.Context) ([]CountTransactionsPerImportRow, error) {
+	rows, err := q.db.QueryContext(ctx, countTransactionsPerImport)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountTransactionsPerImportRow{}
+	for rows.Next() {
+		var i CountTransactionsPerImportRow
+		if err := rows.Scan(&i.ImportID, &i.RowCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createImport = `-- name: CreateImport :one
@@ -123,6 +169,22 @@ func (q *Queries) GetImportByID(ctx context.Context, id int64) (Import, error) {
 	return i, err
 }
 
+const linkImportTransaction = `-- name: LinkImportTransaction :exec
+INSERT INTO import_transactions (import_id, transaction_id)
+VALUES (?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type LinkImportTransactionParams struct {
+	ImportID      int64 `json:"import_id"`
+	TransactionID int64 `json:"transaction_id"`
+}
+
+func (q *Queries) LinkImportTransaction(ctx context.Context, arg LinkImportTransactionParams) error {
+	_, err := q.db.ExecContext(ctx, linkImportTransaction, arg.ImportID, arg.TransactionID)
+	return err
+}
+
 const listImports = `-- name: ListImports :many
 SELECT id, account_id, file_hash, period_start, period_end, opening_balance, closing_balance, imported_at FROM imports
 ORDER BY imported_at DESC, id DESC
@@ -158,4 +220,24 @@ func (q *Queries) ListImports(ctx context.Context) ([]Import, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const reassignSharedImportTransactions = `-- name: ReassignSharedImportTransactions :exec
+UPDATE transactions
+SET import_id = (
+    SELECT MIN(it.import_id) FROM import_transactions it
+    WHERE it.transaction_id = transactions.id AND it.import_id != ?1
+)
+WHERE import_id = ?1
+  AND EXISTS (
+    SELECT 1 FROM import_transactions it
+    WHERE it.transaction_id = transactions.id AND it.import_id != ?1
+  )
+`
+
+// Moves rows owned by the given import to another import that also contains
+// them, so the cascade from deleting the import leaves them in place.
+func (q *Queries) ReassignSharedImportTransactions(ctx context.Context, importID int64) error {
+	_, err := q.db.ExecContext(ctx, reassignSharedImportTransactions, importID)
+	return err
 }
