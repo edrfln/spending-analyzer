@@ -43,6 +43,8 @@ type Querier interface {
 	GetPlatformByName(ctx context.Context, name string) (Platform, error)
 	GetTransactionByID(ctx context.Context, id int64) (Transaction, error)
 	GetTransactionByRowHash(ctx context.Context, rowHash string) (Transaction, error)
+	// posted_at carries the statement's local offset, so the first 10 characters are the local date.
+	GetTransactionDateBounds(ctx context.Context) (GetTransactionDateBoundsRow, error)
 	GetTransactionWithEnrichment(ctx context.Context, id int64) (GetTransactionWithEnrichmentRow, error)
 	InsertTransaction(ctx context.Context, arg InsertTransactionParams) (int64, error)
 	LinkImportTransaction(ctx context.Context, arg LinkImportTransactionParams) error

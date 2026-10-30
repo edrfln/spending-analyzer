@@ -312,6 +312,54 @@ type NotCountedResponse struct {
 	TotalMinor int64            `json:"total_minor"`
 }
 
+// SummaryMonth defines model for SummaryMonth.
+type SummaryMonth struct {
+	// IncomeMinor Incoming transactions classified as income
+	IncomeMinor int64 `json:"income_minor"`
+
+	// Month Month in YYYY-MM form
+	Month string `json:"month"`
+
+	// NetMinor income_minor minus spend_minor
+	NetMinor int64 `json:"net_minor"`
+
+	// SavedMinor Net amount moved into savings (bluSaving); negative when more was withdrawn than added
+	SavedMinor int64 `json:"saved_minor"`
+
+	// SpendMinor Real spending, identical to the Breakdown total for the month (fees folded, one-offs excluded)
+	SpendMinor int64 `json:"spend_minor"`
+
+	// TransactionCount Number of spending transactions
+	TransactionCount int `json:"transaction_count"`
+}
+
+// SummaryResponse defines model for SummaryResponse.
+type SummaryResponse struct {
+	Current SummaryMonth `json:"current"`
+
+	// FirstMonth Earliest month with transactions (YYYY-MM)
+	FirstMonth *string `json:"first_month,omitempty"`
+
+	// HasData False when no transactions have been imported at all
+	HasData bool `json:"has_data"`
+
+	// LatestMonth Latest month with transactions (YYYY-MM)
+	LatestMonth *string `json:"latest_month,omitempty"`
+
+	// Month Selected month (YYYY-MM)
+	Month    string       `json:"month"`
+	Previous SummaryMonth `json:"previous"`
+
+	// TopCategories Up to 5 biggest spending categories in the selected month
+	TopCategories []BreakdownGroup `json:"top_categories"`
+
+	// TopMerchants Up to 5 biggest merchants or payees in the selected month
+	TopMerchants []BreakdownGroup `json:"top_merchants"`
+
+	// Trend One entry per month, oldest first, ending at the selected month
+	Trend []SummaryMonth `json:"trend"`
+}
+
 // TransactionListResponse defines model for TransactionListResponse.
 type TransactionListResponse struct {
 	HasMore    *bool                       `json:"has_more,omitempty"`
@@ -406,6 +454,15 @@ type GetApiNotCountedParams struct {
 
 	// To Period end date (inclusive)
 	To openapi_types.Date `form:"to" json:"to"`
+}
+
+// GetApiSummaryParams defines parameters for GetApiSummary.
+type GetApiSummaryParams struct {
+	// Month Month to summarise (YYYY-MM). Defaults to the latest month that has transactions
+	Month *string `form:"month,omitempty" json:"month,omitempty"`
+
+	// Months Number of months in the trend, ending at the selected month
+	Months *int `form:"months,omitempty" json:"months,omitempty"`
 }
 
 // GetApiTransactionsParams defines parameters for GetApiTransactions.

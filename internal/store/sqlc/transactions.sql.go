@@ -95,6 +95,26 @@ func (q *Queries) GetTransactionByRowHash(ctx context.Context, rowHash string) (
 	return i, err
 }
 
+const getTransactionDateBounds = `-- name: GetTransactionDateBounds :one
+SELECT
+    CAST(COALESCE(MIN(SUBSTR(posted_at, 1, 10)), '') AS TEXT) AS first_date,
+    CAST(COALESCE(MAX(SUBSTR(posted_at, 1, 10)), '') AS TEXT) AS last_date
+FROM transactions
+`
+
+type GetTransactionDateBoundsRow struct {
+	FirstDate string `json:"first_date"`
+	LastDate  string `json:"last_date"`
+}
+
+// posted_at carries the statement's local offset, so the first 10 characters are the local date.
+func (q *Queries) GetTransactionDateBounds(ctx context.Context) (GetTransactionDateBoundsRow, error) {
+	row := q.db.QueryRowContext(ctx, getTransactionDateBounds)
+	var i GetTransactionDateBoundsRow
+	err := row.Scan(&i.FirstDate, &i.LastDate)
+	return i, err
+}
+
 const getTransactionWithEnrichment = `-- name: GetTransactionWithEnrichment :one
 SELECT 
     t.id,

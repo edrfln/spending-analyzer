@@ -5,19 +5,24 @@ import { BreakdownView } from './features/breakdown/BreakdownView';
 import { TransactionsView } from './features/transactions/TransactionsView';
 import { ImportsView } from './features/imports/ImportsView';
 import { RulesView } from './features/rules/RulesView';
+import { SummaryView } from './features/summary/SummaryView';
 
 export const App: React.FC = () => {
-  const [currentTab, setCurrentTab] = useState<TabType>('breakdown');
+  const [currentTab, setCurrentTab] = useState<TabType>('summary');
   const [txSearchFilter, setTxSearchFilter] = useState<string>('');
 
-  // True while the Transactions tab was opened from a Breakdown drill-down,
-  // so the browser's back button returns to that drill-down.
-  const openedFromBreakdown = useRef(false);
+  // The tab that opened Transactions via a merchant tap (Breakdown drill-down or Summary),
+  // so the browser's back button returns there.
+  const openedFrom = useRef<TabType | null>(null);
 
-  const handleSelectMerchant = (merchant: string) => {
+  const handleSelectMerchant = (merchant: string, from: TabType = 'breakdown') => {
     setTxSearchFilter(merchant);
     setCurrentTab('transactions');
-    openedFromBreakdown.current = true;
+    openedFrom.current = from;
+    if (from === 'summary') {
+      // Tag the current entry so Back lands on Summary and Breakdown leaves its drill path alone.
+      window.history.replaceState({ ...(window.history.state || {}), tab: 'summary' }, '');
+    }
     window.history.pushState({ tab: 'transactions' }, '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -26,10 +31,11 @@ export const App: React.FC = () => {
     const onPopState = (e: PopStateEvent) => {
       if (e.state?.tab === 'transactions') {
         setCurrentTab('transactions');
-      } else if (openedFromBreakdown.current) {
-        openedFromBreakdown.current = false;
+      } else if (openedFrom.current) {
+        const origin = openedFrom.current;
+        openedFrom.current = null;
         setTxSearchFilter('');
-        setCurrentTab('breakdown');
+        setCurrentTab(origin);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -44,11 +50,17 @@ export const App: React.FC = () => {
           if (tab !== 'transactions') {
             setTxSearchFilter('');
           }
-          openedFromBreakdown.current = false;
+          openedFrom.current = null;
           setCurrentTab(tab);
         }}
       >
-        {/* Stay mounted so the drill-down path and period survive tab switches. */}
+        {/* Summary and Breakdown stay mounted so the chosen month, drill-down path and period survive tab switches. */}
+        <div hidden={currentTab !== 'summary'}>
+          <SummaryView
+            active={currentTab === 'summary'}
+            onSelectMerchant={(merchant) => handleSelectMerchant(merchant, 'summary')}
+          />
+        </div>
         <div hidden={currentTab !== 'breakdown'}>
           <BreakdownView onSelectMerchant={handleSelectMerchant} />
         </div>
