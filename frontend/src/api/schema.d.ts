@@ -326,6 +326,10 @@ export interface components {
             /** Format: int64 */
             balance_minor: number;
             raw_description: string;
+            /** @description Raw description with reference, phone and card numbers removed (e.g. "Top Up E-Wallet · OVO") */
+            display_name?: string;
+            /** @description Text a rule saved from this transaction will match (counterparty name, or the merchant part of the description) */
+            rule_pattern?: string;
             txn_type: string;
             counterparty_name?: string | null;
             counterparty_bank?: string | null;
@@ -733,7 +737,8 @@ export interface operations {
                 from?: string;
                 /** @description End date filter (YYYY-MM-DD) */
                 to?: string;
-                kind?: "all" | "spend" | "internal" | "income" | "oneoff";
+                /** @description review = uncategorized spending that still needs a category */
+                kind?: "all" | "spend" | "internal" | "income" | "oneoff" | "review";
                 /** @description Search term matching description, counterparty, or ref */
                 q?: string;
                 /** @description Filter by account ID or provider key */

@@ -134,7 +134,7 @@ func TestQueries_SeededPlatformsAndMerchants(t *testing.T) {
 	// 2. Merchants
 	merchants, err := q.ListMerchants(ctx)
 	require.NoError(t, err)
-	assert.Len(t, merchants, 16)
+	assert.Len(t, merchants, 17)
 
 	goRide, err := q.GetMerchantByName(ctx, "GoRide")
 	require.NoError(t, err)
@@ -160,11 +160,11 @@ func TestQueries_SeededCategoryRules(t *testing.T) {
 
 	rules, err := q.ListCategoryRules(ctx)
 	require.NoError(t, err)
-	assert.Len(t, rules, 19)
+	assert.Len(t, rules, 22)
 
 	// Verify priority ordering: highest first
-	assert.Equal(t, int64(140), rules[0].Priority)
-	assert.Equal(t, "GO-FOOD", rules[0].Pattern)
+	assert.Equal(t, int64(160), rules[0].Priority)
+	assert.Equal(t, "Top Up E-Wallet", rules[0].Pattern)
 
 	assert.Equal(t, int64(10), rules[len(rules)-1].Priority)
 	assert.Equal(t, "HUMBLE BAKER", rules[len(rules)-1].Pattern)
@@ -172,7 +172,7 @@ func TestQueries_SeededCategoryRules(t *testing.T) {
 	// Check rule by ID
 	firstRule, err := q.GetCategoryRuleByID(ctx, rules[0].ID)
 	require.NoError(t, err)
-	assert.Equal(t, "GO-FOOD", firstRule.Pattern)
+	assert.Equal(t, "Top Up E-Wallet", firstRule.Pattern)
 	assert.Equal(t, "raw_description", firstRule.MatchField)
 }
 
