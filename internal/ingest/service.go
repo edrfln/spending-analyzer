@@ -34,6 +34,8 @@ type IngestResult struct {
 	TotalRows      int       `json:"total_rows"`
 	AddedRows      int       `json:"added_rows"`
 	SkippedRows    int       `json:"skipped_rows"`
+	// Duplicate is true when this exact file was imported before and nothing new was stored.
+	Duplicate bool `json:"duplicate"`
 }
 
 // Service manages statement format detection, parsing, validation, and transactional persistence.
@@ -100,11 +102,11 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 		if err != nil {
 			return nil, fmt.Errorf("fetching account for existing import: %w", err)
 		}
-		txs, err := s.store.Queries().ListTransactionsByImport(ctx, existing.ID)
+		rowCount, err := s.store.Queries().CountImportTransactions(ctx, existing.ID)
 		if err != nil {
-			return nil, fmt.Errorf("fetching transactions for existing import: %w", err)
+			return nil, fmt.Errorf("counting rows of existing import: %w", err)
 		}
-		totalRows := len(txs)
+		totalRows := int(rowCount)
 		return &IngestResult{
 			ImportID:       existing.ID,
 			AccountID:      existing.AccountID,
@@ -119,6 +121,7 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 			TotalRows:      totalRows,
 			AddedRows:      0,
 			SkippedRows:    totalRows,
+			Duplicate:      true,
 		}, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("checking file hash idempotency: %w", err)
@@ -244,7 +247,10 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 		// Double-check if another worker imported this file concurrently
 		existing, err := q.GetImportByFileHash(ctx, fileHash)
 		if err == nil {
-			txs, _ := q.ListTransactionsByImport(ctx, existing.ID)
+			rowCount, err := q.CountImportTransactions(ctx, existing.ID)
+			if err != nil {
+				return fmt.Errorf("counting rows of existing import: %w", err)
+			}
 			result = IngestResult{
 				ImportID:       existing.ID,
 				AccountID:      existing.AccountID,
@@ -256,9 +262,10 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 				OpeningBalance: existing.OpeningBalance,
 				ClosingBalance: existing.ClosingBalance,
 				ImportedAt:     parseTimestamp(existing.ImportedAt),
-				TotalRows:      len(txs),
+				TotalRows:      int(rowCount),
 				AddedRows:      0,
-				SkippedRows:    len(txs),
+				SkippedRows:    int(rowCount),
+				Duplicate:      true,
 			}
 			return nil
 		}
@@ -312,6 +319,19 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 				addedRows++
 			} else {
 				skippedRows++
+			}
+
+			// Link the row to this import even when it was skipped as a
+			// duplicate, so deleting an overlapping import keeps it.
+			stored, err := q.GetTransactionByRowHash(ctx, rowHash)
+			if err != nil {
+				return fmt.Errorf("looking up transaction by row hash: %w", err)
+			}
+			if err := q.LinkImportTransaction(ctx, sqlc.LinkImportTransactionParams{
+				ImportID:      imp.ID,
+				TransactionID: stored.ID,
+			}); err != nil {
+				return fmt.Errorf("linking transaction to import: %w", err)
 			}
 		}
 

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -57,7 +58,7 @@ func main() {
 
 	// 2. Initialize Ingest Service
 	ingestSvc := ingest.NewService(st,
-		ingest.WithUploadsDir("data/uploads"),
+		ingest.WithUploadsDir(filepath.Join(filepath.Dir(cfg.DBPath), "uploads")),
 		ingest.WithParsersDir("parsers"),
 	)
 

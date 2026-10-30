@@ -164,7 +164,7 @@ func TestPostApiImports_Idempotent_Success(t *testing.T) {
 	req2 := createMultipartRequest(t, "/api/imports", "file", "blu_sept_2026.csv", data, nil)
 	rec2 := httptest.NewRecorder()
 	rig.router.ServeHTTP(rec2, req2)
-	require.Equal(t, http.StatusCreated, rec2.Result().StatusCode)
+	require.Equal(t, http.StatusOK, rec2.Result().StatusCode, "Re-import creates nothing, so it returns 200")
 
 	var res2 gen.ImportResult
 	require.NoError(t, json.NewDecoder(rec2.Result().Body).Decode(&res2))

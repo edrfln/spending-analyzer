@@ -10,8 +10,10 @@ import (
 
 type Querier interface {
 	CountAllTransactions(ctx context.Context) (int64, error)
+	CountImportTransactions(ctx context.Context, importID int64) (int64, error)
 	CountImports(ctx context.Context) (int64, error)
 	CountTransactionsByImport(ctx context.Context, importID int64) (int64, error)
+	CountTransactionsPerImport(ctx context.Context) ([]CountTransactionsPerImportRow, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error)
 	CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error)
 	CreateCategoryRule(ctx context.Context, arg CreateCategoryRuleParams) (CategoryRule, error)
@@ -43,6 +45,7 @@ type Querier interface {
 	GetTransactionByRowHash(ctx context.Context, rowHash string) (Transaction, error)
 	GetTransactionWithEnrichment(ctx context.Context, id int64) (GetTransactionWithEnrichmentRow, error)
 	InsertTransaction(ctx context.Context, arg InsertTransactionParams) (int64, error)
+	LinkImportTransaction(ctx context.Context, arg LinkImportTransactionParams) error
 	ListAccounts(ctx context.Context) ([]Account, error)
 	ListAccountsWithLastImport(ctx context.Context) ([]ListAccountsWithLastImportRow, error)
 	ListAllEnrichments(ctx context.Context) ([]Enrichment, error)
@@ -58,6 +61,9 @@ type Querier interface {
 	ListTransactionsByImport(ctx context.Context, importID int64) ([]Transaction, error)
 	ListTransactionsWithEnrichment(ctx context.Context) ([]ListTransactionsWithEnrichmentRow, error)
 	ListTransactionsWithEnrichmentByDateRange(ctx context.Context, arg ListTransactionsWithEnrichmentByDateRangeParams) ([]ListTransactionsWithEnrichmentByDateRangeRow, error)
+	// Moves rows owned by the given import to another import that also contains
+	// them, so the cascade from deleting the import leaves them in place.
+	ReassignSharedImportTransactions(ctx context.Context, importID int64) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
 	UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error)
 	UpdateCategoryRule(ctx context.Context, arg UpdateCategoryRuleParams) (CategoryRule, error)

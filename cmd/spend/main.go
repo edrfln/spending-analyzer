@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -55,7 +56,7 @@ func handleImport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	var (
 		accountFlag    = fs.String("account", "", "account ID or slug (e.g. 1 or 'blu')")
 		dbFlag         = fs.String("db", "", "path to SQLite database (default: config or data/spending.db)")
-		uploadsDirFlag = fs.String("uploads-dir", "data/uploads", "directory for statement file storage")
+		uploadsDirFlag = fs.String("uploads-dir", "", "directory for statement file storage (default: uploads next to the database)")
 		parsersDirFlag = fs.String("parsers-dir", "parsers", "directory containing statement parsers")
 	)
 
@@ -111,8 +112,12 @@ func handleImport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 
 	// 4. Initialize Ingest Service
+	uploadsDir := *uploadsDirFlag
+	if uploadsDir == "" {
+		uploadsDir = filepath.Join(filepath.Dir(dbPath), "uploads")
+	}
 	ingestSvc := ingest.NewService(st,
-		ingest.WithUploadsDir(*uploadsDirFlag),
+		ingest.WithUploadsDir(uploadsDir),
 		ingest.WithParsersDir(*parsersDirFlag),
 	)
 
@@ -245,7 +250,7 @@ Commands:
 Flags for 'import':
   --account string       Account ID or provider slug (e.g. 1, 'blu', 'jago')
   --db string            Path to SQLite database (default: config or data/spending.db)
-  --uploads-dir string   Directory for raw statement storage (default: data/uploads)
+  --uploads-dir string   Directory for raw statement storage (default: uploads next to the database)
   --parsers-dir string   Directory containing statement parsers (default: parsers)
 
 Flags for 'delete':
@@ -298,34 +303,37 @@ func handleDelete(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	defer st.Close()
 
+	pipeline := enrich.NewPipeline(st, nil, cfg.OwnerNames)
+
 	if *allFlag {
-		impCount, _ := st.Queries().CountImports(ctx)
-		txCount, _ := st.Queries().CountAllTransactions(ctx)
-		if err := st.Queries().DeleteAllImports(ctx); err != nil {
+		impCount, txCount, err := st.DeleteAllImports(ctx)
+		if err != nil {
 			fmt.Fprintf(stderr, "Error: deleting all imports: %v\n", err)
 			return 1
 		}
-		pipeline := enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JOHN DOE"})
-		_ = pipeline.RecomputeAll(ctx)
+		if err := pipeline.RecomputeAll(ctx); err != nil {
+			fmt.Fprintf(stderr, "Error: imports deleted but recompute failed: %v\n", err)
+			return 1
+		}
 		fmt.Fprintf(stdout, "Successfully deleted all %d imports (%d transactions removed).\n", impCount, txCount)
 		return 0
 	}
 
 	importID := *importIDFlag
-	imp, err := st.Queries().GetImportByID(ctx, importID)
-	if err != nil {
+	if _, err := st.Queries().GetImportByID(ctx, importID); err != nil {
 		fmt.Fprintf(stderr, "Error: import %d not found: %v\n", importID, err)
 		return 1
 	}
 
-	txCount, _ := st.Queries().CountTransactionsByImport(ctx, importID)
-	if err := st.Queries().DeleteImport(ctx, imp.ID); err != nil {
+	txCount, err := st.DeleteImport(ctx, importID)
+	if err != nil {
 		fmt.Fprintf(stderr, "Error: deleting import %d: %v\n", importID, err)
 		return 1
 	}
-
-	pipeline := enrich.NewPipeline(st, nil, []string{"JOHN DOE", "JOHN DOE"})
-	_ = pipeline.RecomputeAll(ctx)
+	if err := pipeline.RecomputeAll(ctx); err != nil {
+		fmt.Fprintf(stderr, "Error: import deleted but recompute failed: %v\n", err)
+		return 1
+	}
 	fmt.Fprintf(stdout, "Successfully deleted import %d (%d transactions removed).\n", importID, txCount)
 	return 0
 }

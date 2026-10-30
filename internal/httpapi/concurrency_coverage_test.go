@@ -178,7 +178,7 @@ func TestChallenger_CompleteRouteCoverage(t *testing.T) {
 }
 
 // TestChallenger_ImportsQueryParamsBoundaries tests boundary and edge cases for GET /api/imports:
-// - limit=0 or negative limit -> falls back to default 50
+// - limit=0 or negative limit -> 400 Bad Request
 // - offset > total -> returns HTTP 200 with empty array [] (not null)
 // - offset == total -> returns HTTP 200 with empty array []
 // - slicing and pagination correctness across pages
@@ -211,27 +211,15 @@ func TestChallenger_ImportsQueryParamsBoundaries(t *testing.T) {
 		assert.Len(t, items, totalSeeded)
 	})
 
-	t.Run("limit=0 falls back to default 50", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/imports?limit=0", nil)
-		rec := httptest.NewRecorder()
-		rig.router.ServeHTTP(rec, req)
+	for _, query := range []string{"limit=0", "limit=-10", "limit=1001", "offset=-1"} {
+		t.Run(query+" is rejected", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/imports?"+query, nil)
+			rec := httptest.NewRecorder()
+			rig.router.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-		var items []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&items))
-		assert.Len(t, items, totalSeeded, "limit=0 should fall back to default limit 50, returning all 5 items")
-	})
-
-	t.Run("negative limit falls back to default 50", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/imports?limit=-10", nil)
-		rec := httptest.NewRecorder()
-		rig.router.ServeHTTP(rec, req)
-
-		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-		var items []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&items))
-		assert.Len(t, items, totalSeeded, "negative limit should fall back to default limit 50")
-	})
+			assert.Equal(t, http.StatusBadRequest, rec.Result().StatusCode)
+		})
+	}
 
 	t.Run("offset > total returns empty array [] (not null)", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/imports?offset=100&limit=10", nil)

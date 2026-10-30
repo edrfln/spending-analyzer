@@ -71,7 +71,7 @@ export const RulesView: React.FC = () => {
     setSubmitting(true);
     try {
       const pat = pattern.trim().toUpperCase();
-      await apiClient.POST('/api/rules', {
+      const res = await apiClient.POST('/api/rules', {
         body: {
           pattern: pat,
           category_id: chosenCatId,
@@ -79,6 +79,10 @@ export const RulesView: React.FC = () => {
           priority: Number(priority) || 100,
         },
       });
+      if (res.error) {
+        showToast(`Failed to add rule: ${res.error.message || 'Error'}`);
+        return;
+      }
 
       const catName = categories.find((c) => c.id === chosenCatId)?.name || 'Category';
       showToast(`Rule added. “${pat}” now goes to ${catName}.`);

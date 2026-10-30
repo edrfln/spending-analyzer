@@ -210,13 +210,17 @@ type CategoryRule struct {
 
 // CreateCategoryRuleRequest defines model for CreateCategoryRuleRequest.
 type CreateCategoryRuleRequest struct {
-	CategoryId   int64   `json:"category_id"`
+	CategoryId int64 `json:"category_id"`
+
+	// KindOverride One of spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax
 	KindOverride *string `json:"kind_override,omitempty"`
-	MatchField   *string `json:"match_field,omitempty"`
-	MerchantId   *int64  `json:"merchant_id,omitempty"`
-	Pattern      string  `json:"pattern"`
-	PlatformId   *int64  `json:"platform_id,omitempty"`
-	Priority     *int    `json:"priority,omitempty"`
+
+	// MatchField One of raw_description, counterparty_name
+	MatchField *string `json:"match_field,omitempty"`
+	MerchantId *int64  `json:"merchant_id,omitempty"`
+	Pattern    string  `json:"pattern"`
+	PlatformId *int64  `json:"platform_id,omitempty"`
+	Priority   *int    `json:"priority,omitempty"`
 }
 
 // DeleteCategoryRuleResponse defines model for DeleteCategoryRuleResponse.
@@ -346,8 +350,10 @@ type UpdateCategoryRuleRequest struct {
 
 // UpdateTransactionRequest defines model for UpdateTransactionRequest.
 type UpdateTransactionRequest struct {
-	CategoryId   *int64  `json:"category_id,omitempty"`
-	IsOneOff     *bool   `json:"is_one_off,omitempty"`
+	CategoryId *int64 `json:"category_id,omitempty"`
+	IsOneOff   *bool  `json:"is_one_off,omitempty"`
+
+	// Kind One of spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax
 	Kind         *string `json:"kind,omitempty"`
 	MerchantName *string `json:"merchant_name,omitempty"`
 	PlatformId   *int64  `json:"platform_id,omitempty"`
@@ -389,7 +395,7 @@ type PostApiImportsMultipartBody struct {
 	// AccountId Optional target account ID override
 	AccountId *int64 `json:"account_id,omitempty"`
 
-	// File Statement file (Blu CSV, Jago PDF, or SeaBank PDF)
+	// File Statement file (Blu CSV, Jago PDF, or SeaBank PDF), at most 20 MB
 	File openapi_types.File `json:"file"`
 }
 

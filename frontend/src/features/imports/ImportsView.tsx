@@ -59,8 +59,10 @@ export const ImportsView: React.FC = () => {
       const data = await res.json();
 
       if (!res.ok) {
-        const errMsg = data?.error?.message || data?.message || 'Import failed.';
+        const errMsg = data?.message || data?.error || 'Import failed.';
         showToast(`Import failed: ${errMsg}`);
+      } else if (data.duplicate) {
+        showToast(`${file.name} was already imported. Nothing changed.`);
       } else {
         const rows = data.total_rows ?? data.rows_inserted ?? 0;
         showToast(`Imported ${rows} rows from ${file.name}. Balance check passed.`);
@@ -152,7 +154,7 @@ export const ImportsView: React.FC = () => {
           className="sr-only"
         />
         <p className="text-center text-ink-2 text-sm mt-2 mb-6">
-          Blu CSV, Jago PDF, SeaBank PDF or GoPay. Opens Files on mobile.
+          Blu CSV, Jago PDF or SeaBank PDF. Opens Files on mobile.
         </p>
       </div>
 

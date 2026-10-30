@@ -20,12 +20,18 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Statement file (Blu CSV, Jago PDF, or SeaBank PDF)
+                  description: Statement file (Blu CSV, Jago PDF, or SeaBank PDF), at most 20 MB
                 account_id:
                   type: integer
                   format: int64
                   description: Optional target account ID override
       responses:
+        '200':
+          description: This exact file was imported before; the existing import is returned and nothing new is stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
         '201':
           description: Statement parsed and ingested successfully
           content:
@@ -34,6 +40,12 @@ paths:
                 $ref: '#/components/schemas/ImportResult'
         '400':
           description: Bad request or unsupported format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Statement file is larger than 20 MB
           content:
             application/json:
               schema:
@@ -844,6 +856,7 @@ components:
         kind:
           type: string
           nullable: true
+          description: One of spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax
         save_rule:
           type: boolean
           default: false
@@ -926,6 +939,7 @@ components:
         match_field:
           type: string
           default: raw_description
+          description: One of raw_description, counterparty_name
         priority:
           type: integer
           default: 100
@@ -940,6 +954,7 @@ components:
         kind_override:
           type: string
           nullable: true
+          description: One of spend, income, internal_transfer, untracked_transfer, fee, cashback, interest, tax
 
     BreakdownGroup:
       type: object

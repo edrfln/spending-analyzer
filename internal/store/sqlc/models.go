@@ -61,6 +61,11 @@ type Import struct {
 	ImportedAt     string         `json:"imported_at"`
 }
 
+type ImportTransaction struct {
+	ImportID      int64 `json:"import_id"`
+	TransactionID int64 `json:"transaction_id"`
+}
+
 type Merchant struct {
 	ID                int64         `json:"id"`
 	Name              string        `json:"name"`
