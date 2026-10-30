@@ -1,0 +1,19 @@
+# Litestream: continuous WAL replication of the SQLite database to S3-compatible storage
+# (AWS S3, Backblaze B2, MinIO, ...). Values are expanded from the container environment;
+# deploy/entrypoint.sh only enables replication when LITESTREAM_BUCKET is set.
+#
+# Credentials come from LITESTREAM_ACCESS_KEY_ID / LITESTREAM_SECRET_ACCESS_KEY.
+# Backblaze B2 example: LITESTREAM_ENDPOINT=https://s3.us-west-004.backblazeb2.com
+#                       LITESTREAM_REGION=us-west-004
+dbs:
+  - path: ${DB_PATH}
+    replicas:
+      - type: s3
+        bucket: ${LITESTREAM_BUCKET}
+        path: ${LITESTREAM_PATH}
+        endpoint: ${LITESTREAM_ENDPOINT}
+        region: ${LITESTREAM_REGION}
+        force-path-style: ${LITESTREAM_FORCE_PATH_STYLE}
+        sync-interval: 10s
+        snapshot-interval: 24h
+        retention: 168h

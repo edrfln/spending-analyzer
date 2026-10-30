@@ -11,12 +11,12 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 | **Phase 0** | Tools Check & Environment Verification | Completed | `phase-1-skeleton` | [`2fb70e4`](../cmd/server/main.go) |
 | **Phase 1** | Project Skeleton, Config & Healthz | Completed | `phase-1-skeleton` | [`2fb70e4`](../cmd/server/main.go) |
 | **Phase 2** | Statement Parsers (Blu CSV, Jago/SeaBank PDF, Balance Checks) | Completed | `phase-2-parsers` | [`f6dde74`](../internal/ingest/blu/parser.go) |
-| **Phase 3** | Database, Embedded Migrations, Seed & sqlc | Completed | `phase-3-database` | Pending |
+| **Phase 3** | Database, Embedded Migrations, Seed & sqlc | Completed | `phase-3-database` | `d2b1e86` |
 | **Phase 4** | Import Pipeline & OpenAPI Ingestion Endpoints | Completed | `phase-4-imports` | [`6bdcd62`](../cmd/spend/main.go) |
 | **Phase 5** | Enrichment Pipeline, Self-Transfer Matching & Rules | Completed | `phase-5-enrichment` | [`9be6f13`](..) |
-| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Completed | `phase-6-reports` | Pending |
-| **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | **Next Up** | `phase-7-frontend` | Pending |
-| **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Planned | `phase-8-ops` | Pending |
+| **Phase 6** | Reporting Engine (Breakdown, Drill-down, Compare, Not-Counted) | Completed | `phase-6-reports` | `78a9509` |
+| **Phase 7** | Frontend Implementation (React SPA matching Prototype & Embedding) | Completed | `phase-7-frontend` | `a3db86d` |
+| **Phase 8** | Phone, PWA, Ops & Deployment (Docker, Litestream, Tailscale) | Completed | `phase-8-ops` | Pending |
 
 ---
 
@@ -64,7 +64,7 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 
 ---
 
-### Phase 3: Database & Store (Current Phase)
+### Phase 3: Database & Store
 - [x] Create branch `phase-3-database`
 - [x] Database Schema & Migrations (`internal/store/migrations/`):
   - [x] `accounts` (id, provider, account_no, name, kind, is_own, tracked)
@@ -187,22 +187,24 @@ A phase-by-phase tracking and verification checklist for building the **Spending
 ---
 
 ### Phase 8: Operations, PWA & Packaging
-- [ ] PWA setup:
-  - [ ] Web app manifest, theme colors (`#EDF0EA`), icons
-  - [ ] Service worker caching app shell only (never `/api`)
-- [ ] Docker multi-stage build:
-  - [ ] Stage 1: Node.js (builds React frontend)
-  - [ ] Stage 2: Go builder (compiles server with embedded frontend)
-  - [ ] Runtime: Python 3.12 slim with uv + compiled Go binary
-  - [ ] Multi-arch support (`linux/amd64`, `linux/arm64`)
-- [ ] Compose & Database backup:
-  - [ ] `deploy/compose.yaml` with restart policies
-  - [ ] Litestream replication configuration (`deploy/litestream.yml`) for WAL streaming to S3/B2
-- [ ] Documentation:
-  - [ ] README guide for running via Tailscale (`tailscale serve --bg 8080`)
-- [ ] **Verification**:
-  - [ ] Docker image builds and runs cleanly for amd64 and arm64
-  - [ ] `litestream restore` successfully restores database from backup
+- [x] PWA setup:
+  - [x] Web app manifest (`frontend/public/manifest.webmanifest`), theme colors (`#EDF0EA`), any + maskable icons, apple-touch-icon
+  - [x] Service worker (`frontend/public/sw.js`) caching app shell only (never `/api` or `/healthz`); network-first navigations with offline fallback
+  - [x] Go SPA handler serves `.webmanifest` as `application/manifest+json` and `index.html`/`sw.js`/manifest with `Cache-Control: no-cache`
+- [x] Docker multi-stage build (`deploy/Dockerfile`):
+  - [x] Stage 1: Node.js (builds React frontend)
+  - [x] Stage 2: Go builder (cross-compiles `server` + `spend` with embedded frontend, `CGO_ENABLED=0`)
+  - [x] Runtime: Python 3.12 slim with uv + compiled Go binaries, non-root user, healthcheck
+  - [x] Multi-arch support (`linux/amd64`, `linux/arm64`)
+- [x] Compose & Database backup:
+  - [x] `deploy/compose.yaml` with restart policy, loopback-only port, named data volume
+  - [x] Litestream replication configuration (`deploy/litestream.yml`) for WAL streaming to S3/B2, embedded in the image via `deploy/entrypoint.sh` (auto-restore on empty volume, `replicate -exec server`)
+- [x] Documentation:
+  - [x] README + run guide §10 for Docker, Litestream and Tailscale (`tailscale serve --bg 8080`)
+- [x] **Verification**:
+  - [x] Docker image builds and runs cleanly for amd64 and arm64 (healthcheck healthy, PDF + CSV imports via API)
+  - [x] `litestream restore` successfully restores database from backup (S3-compatible server, volume deleted, 86/86 transactions restored)
+  - [x] Service worker activates, caches shell + hashed assets, never caches `/api`, app renders offline (headless Chromium)
 
 ---
 
