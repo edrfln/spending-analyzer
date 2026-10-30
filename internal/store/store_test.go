@@ -126,7 +126,7 @@ func TestOpen_InMemory(t *testing.T) {
 	var merchantCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM merchants").Scan(&merchantCount)
 	require.NoError(t, err)
-	assert.Equal(t, 16, merchantCount)
+	assert.Equal(t, 17, merchantCount)
 
 	expectedMerchants := []string{
 		"Indomaret", "Astro", "Shopee", "GoRide", "DAMRI", "PLN", "XL", "Indosat",
@@ -157,7 +157,7 @@ func TestOpen_InMemory(t *testing.T) {
 	var ruleCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM category_rules").Scan(&ruleCount)
 	require.NoError(t, err)
-	assert.Equal(t, 19, ruleCount)
+	assert.Equal(t, 22, ruleCount)
 
 	// Verify SpayLater rule has kind_override = 'spend'
 	var spayLaterKind string

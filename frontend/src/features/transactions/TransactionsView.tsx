@@ -25,6 +25,7 @@ interface AccountItem {
 
 const KINDS = [
   { key: 'spend', label: 'Spending' },
+  { key: 'review', label: 'Needs review' },
   { key: '', label: 'All' },
   { key: 'internal', label: 'Between my accounts' },
   { key: 'income', label: 'Money in' },
@@ -51,6 +52,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [chosenOneOff, setChosenOneOff] = useState<boolean>(false);
   const [saveAsRule, setSaveAsRule] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
+
+  // Uncategorized spending across all statements, shown on the Needs review chip
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
+  const isReview = selectedKind === 'review';
 
   // Categories & Accounts list from server
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -80,8 +85,19 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Load categories and accounts
+  const refreshReviewCount = async () => {
+    const res = await apiClient.GET('/api/transactions', {
+      params: { query: { kind: 'review', limit: 500 } },
+    });
+    if (res.data) {
+      setReviewCount(res.data.items?.length ?? 0);
+    }
+  };
+
+  // Load categories, accounts and the review count
   useEffect(() => {
+    refreshReviewCount();
+
     apiClient.GET('/api/categories').then((res) => {
       if (Array.isArray(res.data)) {
         setCategories(res.data);
@@ -100,11 +116,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     const seq = ++loadSeq.current;
     setLoading(true);
     try {
-      const queryParams: any = {
-        from,
-        to,
-        limit: 500,
-      };
+      // Needs review covers every statement so nothing is missed by the period picker.
+      const queryParams: any = isReview ? { limit: 500 } : { from, to, limit: 500 };
       if (selectedKind && selectedKind !== 'oneoff') {
         queryParams.kind = selectedKind;
       }
@@ -135,6 +148,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         rows = rows.filter((t: any) => t.enrichment?.is_one_off);
       }
       setTransactions(rows);
+      if (isReview && !debouncedSearch.trim() && !selectedAccount.trim()) {
+        setReviewCount(rows.length);
+      }
     } catch (err) {
       console.error('Failed to load transactions', err);
       if (seq === loadSeq.current) showToast('Failed to load transactions.');
@@ -185,11 +201,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       }
 
       setActiveTx(null);
-      await loadTransactions();
+      await Promise.all([loadTransactions(), refreshReviewCount()]);
 
       const catName = categories.find((c) => c.id === chosenCatId)?.name || 'Category';
       if (saveAsRule) {
-        showToast(`Rule saved. Matching transactions moved to ${catName}.`);
+        const pattern = activeTx.rule_pattern ? `“${activeTx.rule_pattern}”` : 'matching';
+        showToast(`Rule saved. Transactions containing ${pattern} moved to ${catName}.`);
       } else {
         showToast('Transaction updated.');
       }
@@ -206,6 +223,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-paper pt-[calc(10px+var(--safe-t))] px-4 pb-2.5 flex items-center justify-between min-h-[56px]">
         <h1 className="font-display font-bold text-2xl tracking-tight m-0 text-ink">Transactions</h1>
+        {isReview ? (
+          <span className="text-ink-2 font-semibold text-[15px] px-1">All statements</span>
+        ) : (
         <button
           type="button"
           onClick={() => {
@@ -217,6 +237,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           <span>{currentPeriod.label}</span>
           <ChevronDown className="w-4 h-4 text-ink-2" />
         </button>
+        )}
       </header>
 
       {/* Sticky Search & Chips */}
@@ -303,6 +324,15 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 }`}
               >
                 {k.label}
+                {k.key === 'review' && reviewCount !== null && reviewCount > 0 && (
+                  <span
+                    className={`ml-1.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-semibold ${
+                      isSelected ? 'bg-sheet text-ink' : 'bg-neg/10 text-neg'
+                    }`}
+                  >
+                    {reviewCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -315,8 +345,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           <div className="py-16 text-center text-ink-2">Loading transactions...</div>
         ) : transactions.length === 0 ? (
           <div className="py-16 px-6 text-center">
-            <p className="font-semibold text-ink text-base mb-1">No transactions match</p>
-            <p className="text-ink-2 text-sm">Try another bank or type above, or clear the search.</p>
+            {isReview && !searchQuery ? (
+              <>
+                <p className="font-semibold text-ink text-base mb-1">Nothing to review</p>
+                <p className="text-ink-2 text-sm">Every spending transaction has a category.</p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold text-ink text-base mb-1">No transactions match</p>
+                <p className="text-ink-2 text-sm">Try another bank or type above, or clear the search.</p>
+              </>
+            )}
           </div>
         ) : (
           groupedDays.map(([day, items]) => {
@@ -341,6 +380,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     const title =
                       t.enrichment?.merchant_name ||
                       t.counterparty_name ||
+                      t.display_name ||
                       t.raw_description ||
                       'Transaction';
                     const catName = t.enrichment?.category_name;
@@ -375,11 +415,15 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           <div className="text-[13px] text-ink-2 flex items-center gap-2 min-w-0 flex-wrap">
                             {isExcluded ? (
                               <span className="font-medium text-ink-2">
-                                {kind === 'internal'
+                                {kind === 'internal_transfer'
                                   ? 'Between my accounts'
                                   : kind === 'income'
                                   ? 'Money in'
-                                  : 'Untracked transfer'}
+                                  : kind === 'untracked_transfer'
+                                  ? 'Set aside'
+                                  : kind === 'fee'
+                                  ? 'Fee'
+                                  : 'Not counted'}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -408,6 +452,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                               )}
                             </span>
                           </div>
+
+                          {/* Full statement text so the transaction can be recognised */}
+                          {isReview && (
+                            <span className="col-span-2 text-xs text-ink-2 font-mono break-all line-clamp-2">
+                              {t.raw_description}
+                            </span>
+                          )}
 
                           {/* One-off badge */}
                           {t.enrichment?.is_one_off && (
@@ -461,6 +512,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         onClose={() => setActiveTx(null)}
         title={
           activeTx?.enrichment?.merchant_name ||
+          activeTx?.counterparty_name ||
+          activeTx?.display_name ||
           activeTx?.raw_description ||
           'Transaction'
         }
@@ -525,9 +578,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
               {activeTx.enrichment?.kind && activeTx.enrichment.kind !== 'spend' ? (
                 <p className="text-ink-2 text-sm mt-4">
-                  {activeTx.enrichment.kind === 'internal'
+                  {activeTx.enrichment.kind === 'internal_transfer'
                     ? "This moved money between your own accounts, so it isn't counted as spending."
-                    : "Money in isn't counted as spending."}
+                    : activeTx.enrichment.kind === 'untracked_transfer'
+                    ? "This moved your money to an account, e-wallet or currency you don't track, so it's set aside instead of counted as spending."
+                    : activeTx.enrichment.kind === 'income'
+                    ? "Money in isn't counted as spending."
+                    : "This isn't counted as spending."}
                 </p>
               ) : (
                 <div>
@@ -574,7 +631,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           Use this for matching transactions
                         </span>
                         <small className="block text-ink-2 text-xs">
-                          Saves a rule and updates past & future transactions
+                          {activeTx.rule_pattern
+                            ? <>Applies to every transaction containing “<strong className="text-ink">{activeTx.rule_pattern}</strong>”, past and future</>
+                            : 'Saves a rule and updates past & future transactions'}
                         </small>
                       </div>
                       <input

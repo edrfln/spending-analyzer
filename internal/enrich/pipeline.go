@@ -240,6 +240,14 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 			continue
 		}
 
+		// Currency exchange (Beli/Jual Valas) only converts your own money between
+		// currencies, so neither side is spending or income.
+		if strings.Contains(descUpper, "VALAS") {
+			plan.kind = "untracked_transfer"
+			plans = append(plans, plan)
+			continue
+		}
+
 		// Sign resolution: Remaining negatives -> spend; positives -> income
 		if txn.AmountMinor > 0 {
 			plan.kind = "income"

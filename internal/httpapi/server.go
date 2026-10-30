@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/edrfln/spending-analyzer/internal/categorize"
 	"github.com/edrfln/spending-analyzer/internal/enrich"
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 	"github.com/edrfln/spending-analyzer/internal/ingest"
@@ -1042,10 +1043,7 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 	// Save rule if requested
 	saveRule := req.SaveRule != nil && *req.SaveRule && catID.Valid
 	if saveRule {
-		pattern := strings.TrimSpace(txn.CounterpartyName)
-		if pattern == "" {
-			pattern = strings.TrimSpace(txn.RawDescription)
-		}
+		pattern := rulePatternFor(txn.CounterpartyName, txn.RawDescription)
 		if pattern != "" {
 			if err := s.saveRuleFromTransaction(ctx, pattern, catID, platID, merchID); err != nil {
 				s.logger.Error("failed to save rule from transaction", slog.String("error", err.Error()))
@@ -1206,6 +1204,10 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 				if item.Enrichment == nil || item.Enrichment.IsOneOff == nil || !*item.Enrichment.IsOneOff {
 					continue
 				}
+			case "review":
+				if enrichKind != "spend" || !isUncategorized(item.Enrichment) {
+					continue
+				}
 			}
 		}
 
@@ -1220,7 +1222,11 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 			if item.Ref != nil {
 				ref = strings.ToLower(*item.Ref)
 			}
-			if !strings.Contains(desc, qFilter) && !strings.Contains(cp, qFilter) && !strings.Contains(ref, qFilter) {
+			display := ""
+			if item.DisplayName != nil {
+				display = strings.ToLower(*item.DisplayName)
+			}
+			if !strings.Contains(desc, qFilter) && !strings.Contains(cp, qFilter) && !strings.Contains(ref, qFilter) && !strings.Contains(display, qFilter) {
 				continue
 			}
 		}
@@ -1312,6 +1318,25 @@ func (s *Server) GetApiSummary(w http.ResponseWriter, r *http.Request, params ge
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// rulePatternFor is the text a rule saved from a transaction matches: the counterparty
+// name when known, otherwise the merchant part of the description without reference
+// numbers (a full raw description would only ever match that one transaction).
+func rulePatternFor(counterpartyName, rawDesc string) string {
+	if cp := strings.TrimSpace(counterpartyName); cp != "" {
+		return cp
+	}
+	return categorize.RulePattern(rawDesc)
+}
+
+// isUncategorized reports whether a transaction has no category or the Uncategorized fallback.
+func isUncategorized(e *gen.EnrichmentInfo) bool {
+	if e == nil || e.CategoryName == nil {
+		return true
+	}
+	name := strings.TrimSpace(*e.CategoryName)
+	return name == "" || strings.EqualFold(name, "Uncategorized")
+}
+
 func mapTxFields(
 	id int64, accountID int64, accountName string, postedAtStr string,
 	amountMinor int64, balanceMinor int64, rawDesc string, txnType string,
@@ -1341,6 +1366,8 @@ func mapTxFields(
 	}
 
 	accName := accountName
+	displayName := categorize.CleanDescription(rawDesc)
+	rulePattern := rulePatternFor(counterpartyName, rawDesc)
 	item := gen.TransactionWithEnrichment{
 		Id:                  id,
 		AccountId:           accountID,
@@ -1349,6 +1376,8 @@ func mapTxFields(
 		AmountMinor:         amountMinor,
 		BalanceMinor:        balanceMinor,
 		RawDescription:      rawDesc,
+		DisplayName:         &displayName,
+		RulePattern:         &rulePattern,
 		TxnType:             txnType,
 		CounterpartyName:    cpName,
 		CounterpartyBank:    cpBank,
