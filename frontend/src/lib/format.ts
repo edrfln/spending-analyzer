@@ -31,6 +31,37 @@ export function fmtWeekday(dateStrOrObj: string | Date | null | undefined): stri
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+// Statements come from Indonesian banks, so their dates are read in WIB regardless of the viewer's timezone.
+const STATEMENT_TZ = 'Asia/Jakarta';
+
+function statementDateParts(dateStr: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: STATEMENT_TZ,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).formatToParts(new Date(dateStr));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { day: get('day'), month: get('month'), year: get('year') };
+}
+
+// Formats a statement period compactly: "1–31 Aug 2026", "1 Aug – 30 Sep 2026", "1 Dec 2025 – 31 Jan 2026".
+export function fmtPeriod(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start || !end) return '';
+  const s = statementDateParts(start);
+  const e = statementDateParts(end);
+  if (s.year !== e.year) {
+    return `${s.day} ${s.month} ${s.year} – ${e.day} ${e.month} ${e.year}`;
+  }
+  if (s.month !== e.month) {
+    return `${s.day} ${s.month} – ${e.day} ${e.month} ${e.year}`;
+  }
+  if (s.day !== e.day) {
+    return `${s.day}–${e.day} ${e.month} ${e.year}`;
+  }
+  return `${e.day} ${e.month} ${e.year}`;
+}
+
 export function haptic(): void {
   try {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {

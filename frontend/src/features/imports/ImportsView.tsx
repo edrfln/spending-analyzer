@@ -3,7 +3,7 @@ import { Upload, Trash2, AlertTriangle } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
-import { fmtLong, haptic } from '../../lib/format';
+import { fmtLong, fmtPeriod, haptic } from '../../lib/format';
 
 export const ImportsView: React.FC = () => {
   const { showToast } = useToast();
@@ -61,11 +61,23 @@ export const ImportsView: React.FC = () => {
       if (!res.ok) {
         const errMsg = data?.message || data?.error || 'Import failed.';
         showToast(`Import failed: ${errMsg}`);
-      } else if (data.duplicate) {
-        showToast(`${file.name} was already imported. Nothing changed.`);
+      } else if (res.status === 200 || data.duplicate) {
+        // 200 = this exact file was imported before (201 = newly imported).
+        const period = fmtPeriod(data.period_start, data.period_end);
+        showToast(
+          period
+            ? `${file.name} (${period}) was already imported. Nothing changed.`
+            : `${file.name} was already imported. Nothing changed.`
+        );
       } else {
         const rows = data.total_rows ?? data.rows_inserted ?? 0;
-        showToast(`Imported ${rows} rows from ${file.name}. Balance check passed.`);
+        const period = fmtPeriod(data.period_start, data.period_end);
+        const account = data.account_name || data.provider || file.name;
+        showToast(
+          period
+            ? `Imported ${rows} rows from ${account}, ${period}. Balance check passed.`
+            : `Imported ${rows} rows from ${file.name}. Balance check passed.`
+        );
       }
 
       await loadData();
@@ -175,7 +187,7 @@ export const ImportsView: React.FC = () => {
               <span className="text-[13px] text-ink-2 col-span-2">
                 {isTracked
                   ? a.imported_upto
-                    ? `Imported up to ${fmtLong(a.imported_upto)}`
+                    ? `Imported up to ${fmtPeriod(a.imported_upto, a.imported_upto)}`
                     : a.last_imported_at
                     ? `Last imported ${fmtLong(a.last_imported_at)}`
                     : 'Tracked account'
@@ -206,8 +218,11 @@ export const ImportsView: React.FC = () => {
                     Passed
                   </span>
                 </div>
+                {h.period_start && h.period_end && (
+                  <div className="text-sm text-ink mt-0.5">{fmtPeriod(h.period_start, h.period_end)}</div>
+                )}
                 <div className="text-[13px] text-ink-2 mt-0.5">
-                  {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
+                  Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
                 </div>
               </div>
 
@@ -257,7 +272,11 @@ export const ImportsView: React.FC = () => {
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
               <div className="text-sm">
                 This will delete the statement for{' '}
-                <strong>{deleteTarget.account_name || deleteTarget.provider}</strong> and all of its{' '}
+                <strong>{deleteTarget.account_name || deleteTarget.provider}</strong>
+                {deleteTarget.period_start && deleteTarget.period_end && (
+                  <> covering <strong>{fmtPeriod(deleteTarget.period_start, deleteTarget.period_end)}</strong></>
+                )}{' '}
+                and all of its{' '}
                 <strong>{deleteTarget.total_rows || 0} transactions</strong>.
               </div>
             </div>
