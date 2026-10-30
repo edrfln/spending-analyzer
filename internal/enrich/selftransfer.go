@@ -33,8 +33,10 @@ func DetectSelfTransfer(
 		IsIncoming: txn.AmountMinor > 0,
 	}
 
-	// 1. Savings check (bluSaving)
-	if strings.Contains(descUpper, "BLUSAVING") {
+	// 1. Savings check (bluSaving, and placing/withdrawing a bluDeposit time deposit;
+	// deposit interest "Bunga | bluDeposit" is left to interest detection)
+	if strings.Contains(descUpper, "BLUSAVING") ||
+		strings.Contains(descUpper, "PENEMPATAN BLUDEPOSIT") || strings.Contains(descUpper, "PENCAIRAN BLUDEPOSIT") {
 		info.IsSelfTransfer = true
 		info.IsSavings = true
 		info.TargetProvider = "blusaving"

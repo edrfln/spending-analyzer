@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	"github.com/edrfln/spending-analyzer/internal/categorize"
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 	"github.com/edrfln/spending-analyzer/internal/store"
 	"github.com/edrfln/spending-analyzer/internal/store/sqlc"
@@ -109,7 +110,7 @@ func matchesPath(row sqlc.ListTransactionsWithEnrichmentByDateRangeRow, filters 
 			} else if strings.TrimSpace(row.CounterpartyName) != "" {
 				merchName = strings.TrimSpace(row.CounterpartyName)
 			} else {
-				merchName = strings.TrimSpace(row.RawDescription)
+				merchName = categorize.CleanDescription(row.RawDescription)
 			}
 			if !strings.EqualFold(merchName, f.value) {
 				return false
@@ -138,7 +139,8 @@ func extractGroupKey(row sqlc.ListTransactionsWithEnrichmentByDateRangeRow, leve
 		if strings.TrimSpace(row.CounterpartyName) != "" {
 			return strings.TrimSpace(row.CounterpartyName)
 		}
-		return strings.TrimSpace(row.RawDescription)
+		// Strip reference numbers so repeat payments to the same place group together.
+		return categorize.CleanDescription(row.RawDescription)
 	default:
 		if row.CategoryName.Valid && strings.TrimSpace(row.CategoryName.String) != "" {
 			return strings.TrimSpace(row.CategoryName.String)
@@ -444,6 +446,8 @@ func (s *Service) GetNotCounted(ctx context.Context, params gen.GetApiNotCounted
 			title := "Internal transfers"
 			if strings.Contains(descUpper, "BLUSAVING") || strings.Contains(descUpper, "SAVING") {
 				title = "bluSaving"
+			} else if strings.Contains(descUpper, "BLUDEPOSIT") {
+				title = "bluDeposit"
 			} else if strings.TrimSpace(row.CounterpartyBank) != "" {
 				title = fmt.Sprintf("To %s", strings.TrimSpace(row.CounterpartyBank))
 			} else if strings.TrimSpace(row.CounterpartyName) != "" {
@@ -465,6 +469,10 @@ func (s *Service) GetNotCounted(ctx context.Context, params gen.GetApiNotCounted
 			title := "Untracked transfers"
 			if strings.Contains(descUpper, "GOPAY") {
 				title = "GoPay top-ups"
+			} else if strings.Contains(descUpper, "VALAS") {
+				title = "Foreign currency purchases"
+			} else if strings.Contains(descUpper, "TOP UP") {
+				title = "E-wallet & e-money top-ups"
 			} else if strings.TrimSpace(row.CounterpartyBank) != "" {
 				title = fmt.Sprintf("To %s (untracked)", strings.TrimSpace(row.CounterpartyBank))
 			}

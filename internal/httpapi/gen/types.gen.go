@@ -84,6 +84,7 @@ const (
 	Income   GetApiTransactionsParamsKind = "income"
 	Internal GetApiTransactionsParamsKind = "internal"
 	Oneoff   GetApiTransactionsParamsKind = "oneoff"
+	Review   GetApiTransactionsParamsKind = "review"
 	Spend    GetApiTransactionsParamsKind = "spend"
 )
 
@@ -97,6 +98,8 @@ func (e GetApiTransactionsParamsKind) Valid() bool {
 	case Internal:
 		return true
 	case Oneoff:
+		return true
+	case Review:
 		return true
 	case Spend:
 		return true
@@ -321,20 +324,26 @@ type TransactionListResponse struct {
 
 // TransactionWithEnrichment defines model for TransactionWithEnrichment.
 type TransactionWithEnrichment struct {
-	AccountId           int64           `json:"account_id"`
-	AccountName         *string         `json:"account_name,omitempty"`
-	AmountMinor         int64           `json:"amount_minor"`
-	BalanceMinor        int64           `json:"balance_minor"`
-	CounterpartyAccount *string         `json:"counterparty_account,omitempty"`
-	CounterpartyBank    *string         `json:"counterparty_bank,omitempty"`
-	CounterpartyName    *string         `json:"counterparty_name,omitempty"`
-	Enrichment          *EnrichmentInfo `json:"enrichment,omitempty"`
-	Id                  int64           `json:"id"`
-	PostedAt            time.Time       `json:"posted_at"`
-	RawDescription      string          `json:"raw_description"`
-	Ref                 *string         `json:"ref,omitempty"`
-	RowHash             string          `json:"row_hash"`
-	TxnType             string          `json:"txn_type"`
+	AccountId           int64   `json:"account_id"`
+	AccountName         *string `json:"account_name,omitempty"`
+	AmountMinor         int64   `json:"amount_minor"`
+	BalanceMinor        int64   `json:"balance_minor"`
+	CounterpartyAccount *string `json:"counterparty_account,omitempty"`
+	CounterpartyBank    *string `json:"counterparty_bank,omitempty"`
+	CounterpartyName    *string `json:"counterparty_name,omitempty"`
+
+	// DisplayName Raw description with reference, phone and card numbers removed (e.g. "Top Up E-Wallet · OVO")
+	DisplayName    *string         `json:"display_name,omitempty"`
+	Enrichment     *EnrichmentInfo `json:"enrichment,omitempty"`
+	Id             int64           `json:"id"`
+	PostedAt       time.Time       `json:"posted_at"`
+	RawDescription string          `json:"raw_description"`
+	Ref            *string         `json:"ref,omitempty"`
+	RowHash        string          `json:"row_hash"`
+
+	// RulePattern Text a rule saved from this transaction will match (counterparty name, or the merchant part of the description)
+	RulePattern *string `json:"rule_pattern,omitempty"`
+	TxnType     string  `json:"txn_type"`
 }
 
 // UpdateCategoryRuleRequest defines model for UpdateCategoryRuleRequest.
@@ -414,7 +423,9 @@ type GetApiTransactionsParams struct {
 	From *openapi_types.Date `form:"from,omitempty" json:"from,omitempty"`
 
 	// To End date filter (YYYY-MM-DD)
-	To   *openapi_types.Date           `form:"to,omitempty" json:"to,omitempty"`
+	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
+
+	// Kind review = uncategorized spending that still needs a category
 	Kind *GetApiTransactionsParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
 
 	// Q Search term matching description, counterparty, or ref

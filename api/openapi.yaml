@@ -185,8 +185,9 @@ paths:
           required: false
           schema:
             type: string
-            enum: [all, spend, internal, income, oneoff]
+            enum: [all, spend, internal, income, oneoff, review]
             default: all
+          description: "review = uncategorized spending that still needs a category"
         - name: q
           in: query
           required: false
@@ -803,6 +804,12 @@ components:
           format: int64
         raw_description:
           type: string
+        display_name:
+          type: string
+          description: Raw description with reference, phone and card numbers removed (e.g. "Top Up E-Wallet · OVO")
+        rule_pattern:
+          type: string
+          description: Text a rule saved from this transaction will match (counterparty name, or the merchant part of the description)
         txn_type:
           type: string
         counterparty_name:

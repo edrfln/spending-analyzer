@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -225,13 +226,18 @@ func TestEnrichmentEndpoints(t *testing.T) {
 		router.ServeHTTP(recRules, reqRules)
 		var rules []gen.CategoryRule
 		_ = json.NewDecoder(recRules.Body).Decode(&rules)
+		// The rule matches the advertised rule_pattern (merchant part, no reference
+		// numbers), which must be a substring of the description so it matches at all.
+		require.NotNil(t, targetTx.RulePattern)
+		wantPattern := *targetTx.RulePattern
+		assert.Contains(t, strings.ToLower(targetTx.RawDescription), strings.ToLower(wantPattern))
 		found := false
 		for _, r := range rules {
-			if r.Pattern == targetTx.RawDescription {
+			if r.Pattern == wantPattern {
 				found = true
 				break
 			}
 		}
-		assert.True(t, found, "expected rule with raw_description to be created via save_rule")
+		assert.True(t, found, "expected rule with pattern %q to be created via save_rule", wantPattern)
 	})
 }
