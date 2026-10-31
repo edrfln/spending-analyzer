@@ -52,7 +52,7 @@ export function fmtShort(dateStrOrObj: string | Date | null | undefined): string
 
 export function fmtWeekday(dateStrOrObj: string | Date | null | undefined): string {
   if (!dateStrOrObj) return '';
-  return formatStatementDate(dateStrOrObj, { weekday: 'short', day: 'numeric', month: 'short' });
+  return formatStatementDate(dateStrOrObj, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function statementDateParts(dateStr: string) {
