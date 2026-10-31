@@ -169,6 +169,7 @@ The application is structured around four primary tabs, accessible via the botto
 
 ### 2. Transactions Tab (`/transactions`)
 - **Real-Time Search**: Filter transactions by merchant, platform, counterparty, or raw statement text.
+- **Period Filter**: The pill in the header opens the same month grid as Breakdown, so any single month can be chosen, plus the presets (*This month*, *Last 3 months*, *This year*, *All time*).
 - **Type Filter Chips**: Quick-filter by `Spending`, `All`, `Between my accounts`, `Money in`, or `One-offs`.
 - **Date Headers**: Transactions are grouped chronologically with day-level spending subtotals.
 - **Edit & Categorize**: Tap any transaction to open the details drawer:

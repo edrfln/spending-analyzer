@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, ChevronDown } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
+import { MonthPicker } from '../../components/MonthPicker';
 import { useToast } from '../../components/Toast';
 import { rp, fmtLong, fmtWeekday, haptic, getBankInfo } from '../../lib/format';
-import { getCategoryColor, getPeriods } from '../../lib/constants';
+import { getCategoryColor, getPeriods, resolvePeriod, wholeMonthOf, MONTH_KEY_PREFIX } from '../../lib/constants';
 
 interface TransactionsViewProps {
   initialSearch?: string;
@@ -116,8 +117,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     }
   }, [initialSearch]);
 
-  const currentPeriod = periods.find((p) => p.key === selectedPeriodKey) || periods[0];
+  const currentPeriod = resolvePeriod(selectedPeriodKey, periods);
   const [from, to] = currentPeriod.getRange();
+  const selectedMonth = wholeMonthOf(from, to);
 
   // Transactions list
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -552,7 +554,18 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         onClose={() => setPeriodSheetOpen(false)}
         title="Show transactions for"
       >
-        <div className="grid gap-2 mt-3">
+        <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-3 mb-2">Month</h3>
+        <MonthPicker
+          value={selectedMonth}
+          initialYear={selectedMonth ? Number(selectedMonth.slice(0, 4)) : new Date().getFullYear()}
+          onSelect={(ym) => {
+            setSelectedPeriodKey(MONTH_KEY_PREFIX + ym);
+            setPeriodSheetOpen(false);
+          }}
+        />
+
+        <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-5 mb-2">Period</h3>
+        <div className="grid gap-2">
           {periods.map((p) => {
             const isSelected = selectedPeriodKey === p.key;
             return (

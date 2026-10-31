@@ -4,7 +4,7 @@ import { apiClient } from '../../api/client';
 import { MonthPicker } from '../../components/MonthPicker';
 import { BottomSheet } from '../../components/BottomSheet';
 import { rp, rpShort, fmtShort, haptic } from '../../lib/format';
-import { getCategoryColor, getPeriods, monthPeriod, MONTH_KEY_PREFIX } from '../../lib/constants';
+import { getCategoryColor, getPeriods, resolvePeriod, wholeMonthOf, MONTH_KEY_PREFIX } from '../../lib/constants';
 
 interface DrillPathSegment {
   level: 'cat' | 'plat' | 'merch';
@@ -27,12 +27,6 @@ const API_LEVEL_MAP: Record<string, 'category' | 'platform' | 'merchant'> = {
   merch: 'merchant',
 };
 
-// True when a YYYY-MM-DD date is the last day of its month.
-function isMonthEnd(iso: string): boolean {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m, 0).getDate() === d;
-}
-
 export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }) => {
   const periods = getPeriods();
   const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>('sept2026');
@@ -46,13 +40,11 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
   const [notCountedSheetOpen, setNotCountedSheetOpen] = useState<boolean>(false);
 
   // Data fetching
-  const currentPeriod = selectedPeriodKey.startsWith(MONTH_KEY_PREFIX)
-    ? monthPeriod(selectedPeriodKey.slice(MONTH_KEY_PREFIX.length))
-    : periods.find((p) => p.key === selectedPeriodKey) || periods[0];
+  const currentPeriod = resolvePeriod(selectedPeriodKey, periods);
   const [from, to] = currentPeriod.getRange();
   // The chosen month (YYYY-MM) when the period is exactly one calendar month, so the picker can
   // highlight it whether it came from a preset or from the picker.
-  const selectedMonth = from.slice(0, 7) === to.slice(0, 7) && from.endsWith('-01') && isMonthEnd(to) ? from.slice(0, 7) : null;
+  const selectedMonth = wholeMonthOf(from, to);
 
   // Active level calculation: if path has items, drill to platform or merchant
   const currentLvl: 'cat' | 'plat' | 'merch' =
@@ -360,7 +352,7 @@ export const BreakdownView: React.FC<BreakdownViewProps> = ({ onSelectMerchant }
         <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-3 mb-2">Month</h3>
         <MonthPicker
           value={selectedMonth}
-          initialYear={Number(from.slice(0, 4))}
+          initialYear={selectedMonth ? Number(selectedMonth.slice(0, 4)) : new Date().getFullYear()}
           onSelect={(ym) => {
             setSelectedPeriodKey(MONTH_KEY_PREFIX + ym);
             setFilterSheetOpen(false);
