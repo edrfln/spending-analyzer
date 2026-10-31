@@ -32,6 +32,47 @@ const KINDS = [
   { key: 'oneoff', label: 'One-offs' },
 ];
 
+interface ToggleRowProps {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  title: string;
+  description: React.ReactNode;
+}
+
+// A whole-row switch: the 44px-tall row is the tap target, the switch shows the state, and
+// the description spells out what the current state does.
+const ToggleRow: React.FC<ToggleRowProps> = ({ checked, onChange, title, description }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={() => {
+      haptic();
+      onChange(!checked);
+    }}
+    className={`w-full text-left flex items-start gap-3 rounded-xl border px-3.5 py-3 min-h-[60px] transition-colors ${
+      checked ? 'border-ink bg-sheet ring-1 ring-ink' : 'border-line bg-paper hover:bg-sheet'
+    }`}
+  >
+    <span className="flex-1 min-w-0">
+      <span className="block text-ink font-semibold text-[15px]">{title}</span>
+      <span className="block text-ink-2 text-[13px] leading-snug mt-0.5">{description}</span>
+    </span>
+    <span
+      aria-hidden="true"
+      className={`relative shrink-0 mt-0.5 w-[52px] h-8 rounded-full transition-colors ${
+        checked ? 'bg-ink' : 'bg-line'
+      }`}
+    >
+      <span
+        className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-sheet shadow transition-transform ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </span>
+  </button>
+);
+
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   initialSearch = '',
   onClearInitialSearch,
@@ -189,7 +230,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     const existingCat = categories.find((c) => c.name === t.enrichment?.category_name);
     setChosenCatId(existingCat ? existingCat.id : null);
     setChosenOneOff(!!t.enrichment?.is_one_off);
-    setSaveAsRule(true);
+    // Off by default: a rule changes past and future transactions, so it is opt-in.
+    setSaveAsRule(false);
   };
 
   const handleSaveTransaction = async () => {
@@ -637,46 +679,36 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   <h3 className="text-sm font-semibold text-ink-2 uppercase tracking-wide mt-5 mb-2">
                     Options
                   </h3>
-                  <div className="space-y-3 divide-y divide-line/60">
-                    <label className="flex items-center justify-between py-2 cursor-pointer">
-                      <div>
-                        <span className="block text-ink font-medium">
-                          Use this for matching transactions
-                        </span>
-                        <small className="block text-ink-2 text-xs">
-                          {activeTx.rule_pattern
-                            ? <>Applies to every transaction containing “<strong className="text-ink">{activeTx.rule_pattern}</strong>”, past and future</>
-                            : 'Saves a rule and updates past & future transactions'}
-                        </small>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={saveAsRule}
-                        onChange={(e) => {
-                          haptic();
-                          setSaveAsRule(e.target.checked);
-                        }}
-                        className="w-5 h-5 accent-ink rounded cursor-pointer"
-                      />
-                    </label>
-
-                    <label className="flex items-center justify-between pt-3 cursor-pointer">
-                      <div>
-                        <span className="block text-ink font-medium">One-off</span>
-                        <small className="block text-ink-2 text-xs">
-                          Hide from breakdown unless one-offs are included
-                        </small>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={chosenOneOff}
-                        onChange={(e) => {
-                          haptic();
-                          setChosenOneOff(e.target.checked);
-                        }}
-                        className="w-5 h-5 accent-ink rounded cursor-pointer"
-                      />
-                    </label>
+                  <div className="space-y-2.5">
+                    <ToggleRow
+                      checked={saveAsRule}
+                      onChange={setSaveAsRule}
+                      title="Use this for matching transactions"
+                      description={
+                        saveAsRule ? (
+                          activeTx.rule_pattern ? (
+                            <>
+                              Every transaction containing “<strong className="text-ink">{activeTx.rule_pattern}</strong>”
+                              moves to this category, past and future.
+                            </>
+                          ) : (
+                            'Saves a rule that updates past and future transactions.'
+                          )
+                        ) : (
+                          'Off: only this transaction changes.'
+                        )
+                      }
+                    />
+                    <ToggleRow
+                      checked={chosenOneOff}
+                      onChange={setChosenOneOff}
+                      title="One-off"
+                      description={
+                        chosenOneOff
+                          ? 'Hidden from Breakdown unless one-offs are included.'
+                          : 'Off: counted in Breakdown as usual.'
+                      }
+                    />
                   </div>
 
                   {/* Save button */}
@@ -687,7 +719,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       onClick={handleSaveTransaction}
                       className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
                     >
-                      {saving ? 'Saving...' : 'Save'}
+                      {saving ? 'Saving...' : saveAsRule ? 'Save and apply to matching' : 'Save'}
                     </button>
                   </div>
                 </div>
