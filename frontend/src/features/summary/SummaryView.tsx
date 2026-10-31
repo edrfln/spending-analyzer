@@ -27,7 +27,7 @@ function monthDate(ym: string): Date {
   return new Date(Date.UTC(y, m - 1, 1));
 }
 
-function monthLabel(ym: string, style: 'long' | 'short' = 'long', withYear = false): string {
+function monthLabel(ym: string, style: 'long' | 'short' | 'narrow' = 'long', withYear = false): string {
   return monthDate(ym).toLocaleDateString('en-GB', {
     month: style,
     ...(withYear ? { year: 'numeric' } : {}),
@@ -41,13 +41,27 @@ function shiftMonth(ym: string, delta: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+type Period = 'month' | 'year';
+
+// Names a summary period: "September" for a month; "2026", or "Jan–Sep 2026" while the year
+// is only partly imported (the previous-year comparison covers the same months).
+function periodName(m: SummaryMonth, data: SummaryResponse): string {
+  if (data.period !== 'year') return monthLabel(m.month);
+  const through = data.through_month;
+  if (!through || through.endsWith('-12')) return m.month;
+  const endMonth = monthLabel(through, 'short');
+  return through.endsWith('-01') ? `Jan ${m.month}` : `Jan–${endMonth} ${m.month}`;
+}
+
 function signedShort(minor: number): string {
   if (minor === 0) return rpShort(0);
   return `${minor > 0 ? '+' : '−'}${rpShort(minor)}`;
 }
 
 export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelectMerchant }) => {
+  const [period, setPeriod] = useState<Period>('month');
   const [month, setMonth] = useState<string | null>(null);
+  const [year, setYear] = useState<string | null>(null);
   const [data, setData] = useState<SummaryResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +70,10 @@ export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelec
     if (!active) return;
     let current = true;
     setLoading(true);
+    const query =
+      period === 'year' ? { period: 'year' as const, ...(year ? { year } : {}) } : month ? { month } : {};
     apiClient
-      .GET('/api/summary', { params: { query: month ? { month } : {} } })
+      .GET('/api/summary', { params: { query } })
       .then((res) => {
         if (!current) return;
         if (res.data) {
@@ -76,20 +92,40 @@ export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelec
     return () => {
       current = false;
     };
-  }, [month, active]);
+  }, [period, month, year, active]);
 
-  const selected = data?.month ?? month;
-  const canPrev = !!data?.first_month && !!selected && selected > data.first_month;
-  const canNext = !!data?.latest_month && !!selected && selected < data.latest_month;
+  // Ignore a response that belongs to the other period while it is still loading.
+  const shown = data && data.period === period ? data : null;
+  const isYear = period === 'year';
+  const selected = shown?.month ?? (isYear ? year : month);
+  const firstKey = isYear ? shown?.first_month?.slice(0, 4) : shown?.first_month;
+  const latestKey = isYear ? shown?.latest_month?.slice(0, 4) : shown?.latest_month;
+  const canPrev = !!firstKey && !!selected && selected > firstKey;
+  const canNext = !!latestKey && !!selected && selected < latestKey;
   const go = (delta: number) => {
     if (!selected) return;
     haptic();
-    setMonth(shiftMonth(selected, delta));
+    if (isYear) setYear(String(Number(selected) + delta));
+    else setMonth(shiftMonth(selected, delta));
+  };
+  const switchPeriod = (next: Period) => {
+    if (next === period) return;
+    haptic();
+    // Keep the user's place: the year of the month on screen, or that year's last month.
+    if (next === 'year' && shown?.month) setYear(shown.month.slice(0, 4));
+    if (next === 'month' && shown?.through_month) setMonth(shown.through_month);
+    setPeriod(next);
+  };
+  const openMonth = (m: string) => {
+    setMonth(m);
+    setPeriod('month');
   };
 
-  const cur = data?.current;
-  const prev = data?.previous;
-  const prevName = prev ? monthLabel(prev.month) : '';
+  const cur = shown?.current;
+  const prev = shown?.previous;
+  const curName = cur && shown ? periodName(cur, shown) : '';
+  const prevName = prev && shown ? periodName(prev, shown) : '';
+  const prevEmpty = !!prev && prev.spend_minor === 0 && prev.income_minor === 0 && prev.saved_minor === 0;
 
   return (
     <section className="page animate-in fade-in duration-150">
@@ -101,19 +137,19 @@ export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelec
               type="button"
               onClick={() => go(-1)}
               disabled={!canPrev || loading}
-              aria-label="Previous month"
+              aria-label={isYear ? 'Previous year' : 'Previous month'}
               className="w-11 h-10 flex items-center justify-center rounded-l-full text-ink hover:bg-press active:bg-press disabled:text-line disabled:hover:bg-transparent transition-colors"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
             <span className="font-semibold text-[15px] min-w-[84px] text-center tabular-nums">
-              {monthLabel(selected, 'short', true)}
+              {isYear ? selected : monthLabel(selected, 'short', true)}
             </span>
             <button
               type="button"
               onClick={() => go(1)}
               disabled={!canNext || loading}
-              aria-label="Next month"
+              aria-label={isYear ? 'Next year' : 'Next month'}
               className="w-11 h-10 flex items-center justify-center rounded-r-full text-ink hover:bg-press active:bg-press disabled:text-line disabled:hover:bg-transparent transition-colors"
             >
               <ChevronRight className="w-5 h-5" />
@@ -122,18 +158,38 @@ export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelec
         )}
       </header>
 
+      {/* Month / Year toggle */}
+      <div className="px-4 pb-1">
+        <div role="tablist" aria-label="Summary period" className="inline-flex bg-press rounded-full p-1">
+          {(['month', 'year'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="tab"
+              aria-selected={period === p}
+              onClick={() => switchPeriod(p)}
+              className={`px-4 min-h-[36px] rounded-full text-sm font-semibold transition-colors ${
+                period === p ? 'bg-sheet text-ink shadow-sm' : 'text-ink-2 hover:text-ink'
+              }`}
+            >
+              {p === 'month' ? 'Month' : 'Year'}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Hero answer */}
       <div className="px-4 pt-1 pb-4">
         <p className="font-display text-[30px] md:text-[38px] leading-[1.12] tracking-tight font-medium my-1 text-ink">
           {error ? (
             'Could not load the summary.'
-          ) : !data ? (
+          ) : !shown ? (
             'Loading summary...'
-          ) : !data.has_data ? (
+          ) : !shown.has_data ? (
             'No statements imported yet.'
           ) : cur && cur.spend_minor > 0 ? (
             <>
-              You spent <b className="font-bold">{rp(cur.spend_minor)}</b> in {monthLabel(cur.month)}
+              You spent <b className="font-bold">{rp(cur.spend_minor)}</b> in {curName}
               {prev && prev.spend_minor > 0 ? (
                 <>
                   ,{' '}
@@ -151,37 +207,43 @@ export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelec
               .
             </>
           ) : (
-            `No spending recorded in ${monthLabel(data.month)}.`
+            `No spending recorded in ${curName}.`
           )}
         </p>
+        {isYear && shown?.has_data && cur && cur.spend_minor > 0 && shown.average_monthly_spend_minor != null && (
+          <p className="text-ink-2 text-[15px] m-0">
+            About <span className="font-semibold text-ink">{rp(shown.average_monthly_spend_minor)}</span> a month
+            over {shown.trend.length} {shown.trend.length === 1 ? 'month' : 'months'}.
+          </p>
+        )}
         {error && <p className="text-neg text-sm">{error}</p>}
       </div>
 
-      {data?.has_data && cur && prev && (
+      {shown?.has_data && cur && prev && (
         <>
-          {/* Month at a glance */}
+          {/* At a glance */}
           <div className="grid grid-cols-2 gap-2.5 px-4">
-            <StatTile label="Spent" value={cur.spend_minor} prev={prev.spend_minor} prevName={prevName} lowerIsBetter />
-            <StatTile label="Income" value={cur.income_minor} prev={prev.income_minor} prevName={prevName} />
-            <StatTile label="Net" value={cur.net_minor} prev={prev.net_minor} prevName={prevName} signed />
-            <StatTile label="Saved" value={cur.saved_minor} prev={prev.saved_minor} prevName={prevName} signed />
+            <StatTile label="Spent" value={cur.spend_minor} prev={prev.spend_minor} prevName={prevName} prevEmpty={prevEmpty} lowerIsBetter />
+            <StatTile label="Income" value={cur.income_minor} prev={prev.income_minor} prevName={prevName} prevEmpty={prevEmpty} />
+            <StatTile label="Net" value={cur.net_minor} prev={prev.net_minor} prevName={prevName} prevEmpty={prevEmpty} signed />
+            <StatTile label="Saved" value={cur.saved_minor} prev={prev.saved_minor} prevName={prevName} prevEmpty={prevEmpty} signed />
           </div>
 
           {/* Trend */}
           <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">Spending vs income</h2>
           <div className="bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 px-4 pt-3 pb-2">
-            <TrendChart trend={data.trend} selected={data.month} onSelect={(m) => setMonth(m)} />
-            <TrendTable trend={data.trend} />
+            <TrendChart trend={shown.trend} selected={shown.month} onSelect={openMonth} />
+            <TrendTable trend={shown.trend} />
           </div>
 
           {/* Top categories */}
           <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">Top categories</h2>
-          <RankedList groups={data.top_categories} total={cur.spend_minor} colorFor={(g) => getCategoryColor(g.key)} />
+          <RankedList groups={shown.top_categories} total={cur.spend_minor} colorFor={(g) => getCategoryColor(g.key)} />
 
           {/* Top merchants */}
           <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">Top merchants</h2>
           <RankedList
-            groups={data.top_merchants}
+            groups={shown.top_merchants}
             total={cur.spend_minor}
             colorFor={(g) => getCategoryColor(g.category_name)}
             onSelect={onSelectMerchant}
@@ -198,11 +260,13 @@ interface StatTileProps {
   value: number;
   prev: number;
   prevName: string;
+  // The comparison period has no imported data, so a delta would only restate the value.
+  prevEmpty?: boolean;
   lowerIsBetter?: boolean;
   signed?: boolean;
 }
 
-const StatTile: React.FC<StatTileProps> = ({ label, value, prev, prevName, lowerIsBetter, signed }) => {
+const StatTile: React.FC<StatTileProps> = ({ label, value, prev, prevName, prevEmpty, lowerIsBetter, signed }) => {
   const delta = value - prev;
   const good = lowerIsBetter ? delta < 0 : delta > 0;
   const shown = signed && value < 0 ? `−${rp(value)}` : rp(value);
@@ -213,7 +277,9 @@ const StatTile: React.FC<StatTileProps> = ({ label, value, prev, prevName, lower
         {shown}
       </span>
       <span className="text-[13px] text-ink-2 mt-auto pt-1">
-        {delta === 0 ? (
+        {prevEmpty ? (
+          <>No data for {prevName}</>
+        ) : delta === 0 ? (
           <>Same as {prevName}</>
         ) : (
           <>
@@ -237,7 +303,7 @@ const RankedList: React.FC<RankedListProps> = ({ groups, total, colorFor, onSele
   if (groups.length === 0) {
     return (
       <div className="bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 p-6 text-center text-sm text-ink-2">
-        No spending this month.
+        No spending in this period.
       </div>
     );
   }
@@ -418,7 +484,7 @@ const TrendChart: React.FC<TrendChartProps> = ({ trend, selected, onSelect }) =>
                     fontWeight={isSel ? 700 : 500}
                     fill={isSel ? 'var(--ink)' : 'var(--ink-2)'}
                   >
-                    {monthLabel(m.month, 'short')}
+                    {monthLabel(m.month, trend.length > 8 ? 'narrow' : 'short')}
                   </text>
                   {/* Hit target: the whole month column */}
                   <rect

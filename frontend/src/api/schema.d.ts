@@ -186,7 +186,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Month-at-a-glance totals, monthly trend and top categories/merchants */
+        /** Month- or year-at-a-glance totals, monthly trend and top categories/merchants */
         get: operations["getApiSummary"];
         put?: never;
         post?: never;
@@ -468,7 +468,7 @@ export interface components {
             message: string;
         };
         SummaryMonth: {
-            /** @description Month in YYYY-MM form */
+            /** @description Month in YYYY-MM form, or the year (YYYY) for the year totals */
             month: string;
             /**
              * Format: int64
@@ -482,7 +482,7 @@ export interface components {
             income_minor: number;
             /**
              * Format: int64
-             * @description Net amount moved into savings (bluSaving); negative when more was withdrawn than added
+             * @description Net amount moved into savings (bluSaving, bluDeposit); negative when more was withdrawn than added
              */
             saved_minor: number;
             /**
@@ -494,8 +494,17 @@ export interface components {
             transaction_count: number;
         };
         SummaryResponse: {
-            /** @description Selected month (YYYY-MM) */
+            /** @enum {string} */
+            period: "month" | "year";
+            /** @description Selected month (YYYY-MM), or selected year (YYYY) when period=year */
             month: string;
+            /** @description Year period only. Last month included (YYYY-MM); before December while the year is still being imported, and the previous-year comparison covers the same months */
+            through_month?: string | null;
+            /**
+             * Format: int64
+             * @description Year period only. Spending divided by the months up to through_month
+             */
+            average_monthly_spend_minor?: number | null;
             /** @description False when no transactions have been imported at all */
             has_data: boolean;
             /** @description Earliest month with transactions (YYYY-MM) */
@@ -504,11 +513,11 @@ export interface components {
             latest_month?: string | null;
             current: components["schemas"]["SummaryMonth"];
             previous: components["schemas"]["SummaryMonth"];
-            /** @description One entry per month, oldest first, ending at the selected month */
+            /** @description One entry per month, oldest first, ending at the selected month (year period - January through through_month) */
             trend: components["schemas"]["SummaryMonth"][];
-            /** @description Up to 5 biggest spending categories in the selected month */
+            /** @description Up to 5 biggest spending categories in the selected month or year */
             top_categories: components["schemas"]["BreakdownGroup"][];
-            /** @description Up to 5 biggest merchants or payees in the selected month */
+            /** @description Up to 5 biggest merchants or payees in the selected month or year */
             top_merchants: components["schemas"]["BreakdownGroup"][];
         };
     };
@@ -1165,9 +1174,13 @@ export interface operations {
     getApiSummary: {
         parameters: {
             query?: {
+                /** @description Summarise one month or one calendar year */
+                period?: "month" | "year";
+                /** @description Year to summarise when period=year (YYYY). Defaults to the latest year that has transactions */
+                year?: string;
                 /** @description Month to summarise (YYYY-MM). Defaults to the latest month that has transactions */
                 month?: string;
-                /** @description Number of months in the trend, ending at the selected month */
+                /** @description Number of months in the trend, ending at the selected month (month period only) */
                 months?: number;
             };
             header?: never;
