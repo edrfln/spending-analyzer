@@ -184,6 +184,7 @@ func TestPipeline_GoPayLaterRepaymentIsSetAside(t *testing.T) {
 		"Apotek Contoh [Later]",
 		"GoTagihan", // the same repayment as the GoPay statement lists it
 		"Pembayaran dengan Jago ID# 3 (0P0a4y - GoBills - GoPay #1 1726868228- 228750-GOBILLS)",
+		"Pembayaran dengan Jago ID# 4 (0P0a4y - Gopay - Generic GOBILLS payment)", // coffee: Jago prints GOBILLS everywhere
 	}
 	for i, d := range descs {
 		if _, err := q.InsertTransaction(ctx, sqlc.InsertTransactionParams{
@@ -203,7 +204,7 @@ func TestPipeline_GoPayLaterRepaymentIsSetAside(t *testing.T) {
 			t.Fatalf("enrichment: %v", err)
 		}
 		want := "untracked_transfer"
-		if tx.RawDescription == descs[2] {
+		if tx.RawDescription == descs[2] || tx.RawDescription == descs[5] {
 			want = "spend"
 		}
 		if e.Kind != want {
