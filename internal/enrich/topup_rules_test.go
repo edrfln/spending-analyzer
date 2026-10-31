@@ -37,6 +37,12 @@ func TestPipeline_TopUpValasAndTokopediaRules(t *testing.T) {
 		{"Tarik Tunai | A1B2 | 1780000000000003", -10000000, "spend", "Cash"},
 		{"Penempatan bluDeposit 1 bulan | bluDeposit bluDeposit 1", -100000000, "internal_transfer", "Savings"},
 		{"Pencairan bluDeposit | bluDeposit bluDeposit 1", 100000000, "internal_transfer", "Savings"},
+		// Own-money movements and refunds are neither spending nor income.
+		{"Tambah Uang Kantong ID# 260101-ABCD-EFGH01", -50000000, "internal_transfer", ""},
+		{"Tarik Uang Kantong ID# 260101-ABCD-EFGH02", 20000000, "internal_transfer", ""},
+		{"Setoran Tunai | ATM BCA | 1780000000000004", 100000000, "untracked_transfer", ""},
+		{"Pencairan Dana dari GoPay ID# 260101-ABCD-EFGH03", 15000000, "untracked_transfer", ""},
+		{"PSD02-R ID# 600000000002 example •••• 0000", 5000000, "refund", ""},
 	}
 
 	for i, tt := range tests {

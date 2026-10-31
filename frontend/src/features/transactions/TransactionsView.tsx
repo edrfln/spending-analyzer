@@ -65,7 +65,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   useEffect(() => {
     if (initialSearch) {
       setSearchQuery(initialSearch);
-      setSelectedKind(''); // Switch to All to guarantee matches
+      // Switch to All kinds and all time so a merchant or income source opened from
+      // Summary or Breakdown shows every matching transaction, whatever period it was in.
+      setSelectedKind('');
+      setSelectedPeriodKey('all');
     }
   }, [initialSearch]);
 
@@ -86,12 +89,18 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   }, [searchQuery]);
 
   const refreshReviewCount = async () => {
-    const res = await apiClient.GET('/api/transactions', {
-      params: { query: { kind: 'review', limit: 500 } },
-    });
-    if (res.data) {
-      setReviewCount(res.data.items?.length ?? 0);
-    }
+    // Follow every page: a single page is capped at 500 rows.
+    let count = 0;
+    let cursor: string | undefined;
+    do {
+      const res = await apiClient.GET('/api/transactions', {
+        params: { query: cursor ? { kind: 'review', limit: 500, cursor } : { kind: 'review', limit: 500 } },
+      });
+      if (!res.data) return;
+      count += res.data.items?.length ?? 0;
+      cursor = res.data.has_more ? res.data.next_cursor || undefined : undefined;
+    } while (cursor);
+    setReviewCount(count);
   };
 
   // Load categories, accounts and the review count
@@ -423,6 +432,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                                   ? 'Set aside'
                                   : kind === 'fee'
                                   ? 'Fee'
+                                  : kind === 'refund'
+                                  ? 'Refund'
                                   : 'Not counted'}
                               </span>
                             ) : (
@@ -584,6 +595,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     ? "This moved your money to an account, e-wallet or currency you don't track, so it's set aside instead of counted as spending."
                     : activeTx.enrichment.kind === 'income'
                     ? "Money in isn't counted as spending."
+                    : activeTx.enrichment.kind === 'refund'
+                    ? "A refund or released card hold gives money back, so it isn't counted as income."
                     : "This isn't counted as spending."}
                 </p>
               ) : (

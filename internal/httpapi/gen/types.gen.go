@@ -337,6 +337,18 @@ type ImportResult struct {
 	TotalRows      int       `json:"total_rows"`
 }
 
+// IncomeSource defines model for IncomeSource.
+type IncomeSource struct {
+	AmountMinor int64 `json:"amount_minor"`
+
+	// Key Sender name, e.g. the person or company that paid you
+	Key string `json:"key"`
+
+	// SharePercentage Share of the period's income
+	SharePercentage  float64 `json:"share_percentage"`
+	TransactionCount int     `json:"transaction_count"`
+}
+
 // NotCountedItem defines model for NotCountedItem.
 type NotCountedItem struct {
 	AmountMinor int64  `json:"amount_minor"`
@@ -383,6 +395,9 @@ type SummaryResponse struct {
 
 	// HasData False when no transactions have been imported at all
 	HasData bool `json:"has_data"`
+
+	// IncomeSources Who the income came from in the selected month or year, biggest first (up to 5)
+	IncomeSources []IncomeSource `json:"income_sources"`
 
 	// LatestMonth Latest month with transactions (YYYY-MM)
 	LatestMonth *string `json:"latest_month,omitempty"`

@@ -3,9 +3,11 @@ package report
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/edrfln/spending-analyzer/internal/categorize"
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 	"github.com/edrfln/spending-analyzer/internal/store/sqlc"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -116,6 +118,10 @@ func (s *Service) monthSummary(ctx context.Context, params gen.GetApiSummaryPara
 	if err != nil {
 		return nil, err
 	}
+	sources, err := s.incomeSources(ctx, selected, monthEnd(selected))
+	if err != nil {
+		return nil, err
+	}
 
 	return &gen.SummaryResponse{
 		Period:        gen.SummaryResponsePeriodMonth,
@@ -125,6 +131,7 @@ func (s *Service) monthSummary(ctx context.Context, params gen.GetApiSummaryPara
 		Trend:         trend,
 		TopCategories: topGroups(catRes.Groups),
 		TopMerchants:  topGroups(merchRes.Groups),
+		IncomeSources: sources,
 	}, nil
 }
 
@@ -184,6 +191,10 @@ func (s *Service) yearSummary(ctx context.Context, params gen.GetApiSummaryParam
 	if err != nil {
 		return nil, err
 	}
+	sources, err := s.incomeSources(ctx, start, monthEnd(through))
+	if err != nil {
+		return nil, err
+	}
 
 	throughMonth := through.Format("2006-01")
 	avg := current.SpendMinor / int64(len(trend))
@@ -197,7 +208,66 @@ func (s *Service) yearSummary(ctx context.Context, params gen.GetApiSummaryParam
 		Trend:                    trend,
 		TopCategories:            topGroups(catRes.Groups),
 		TopMerchants:             topGroups(merchRes.Groups),
+		IncomeSources:            sources,
 	}, nil
+}
+
+// incomeSources groups income between from and to (inclusive) by sender, biggest first.
+// It uses the same rule as the Income figure (kind income, amount > 0), so the shares
+// add up to the period's income.
+func (s *Service) incomeSources(ctx context.Context, from, to time.Time) ([]gen.IncomeSource, error) {
+	rows, err := s.store.Queries().ListTransactionsWithEnrichmentByDateRange(ctx, sqlc.ListTransactionsWithEnrichmentByDateRangeParams{
+		PostedAt:   from.Format("2006-01-02"),
+		PostedAt_2: to.Format("2006-01-02"),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing transactions for income sources: %w", err)
+	}
+
+	type acc struct {
+		amount int64
+		count  int
+	}
+	bySender := map[string]*acc{}
+	var total int64
+	for _, row := range rows {
+		if !row.EnrichmentKind.Valid || strings.TrimSpace(row.EnrichmentKind.String) != "income" || row.AmountMinor <= 0 {
+			continue
+		}
+		key := categorize.IncomeSender(row.RawDescription, row.CounterpartyName, row.CounterpartyBank, row.CounterpartyAccount)
+		a, ok := bySender[key]
+		if !ok {
+			a = &acc{}
+			bySender[key] = a
+		}
+		a.amount += row.AmountMinor
+		a.count++
+		total += row.AmountMinor
+	}
+
+	sources := make([]gen.IncomeSource, 0, len(bySender))
+	for key, a := range bySender {
+		var share float64
+		if total > 0 {
+			share = float64(a.amount) / float64(total) * 100
+		}
+		sources = append(sources, gen.IncomeSource{
+			Key:              key,
+			AmountMinor:      a.amount,
+			SharePercentage:  share,
+			TransactionCount: a.count,
+		})
+	}
+	sort.Slice(sources, func(i, j int) bool {
+		if sources[i].AmountMinor != sources[j].AmountMinor {
+			return sources[i].AmountMinor > sources[j].AmountMinor
+		}
+		return sources[i].Key < sources[j].Key
+	})
+	if len(sources) > summaryTopN {
+		sources = sources[:summaryTopN]
+	}
+	return sources, nil
 }
 
 // monthlyTrend returns one SummaryMonth per calendar month from first through last (inclusive).

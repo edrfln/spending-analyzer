@@ -248,6 +248,16 @@ export const SummaryView: React.FC<SummaryViewProps> = ({ active = true, onSelec
             colorFor={(g) => getCategoryColor(g.category_name)}
             onSelect={onSelectMerchant}
           />
+
+          {/* Income sources */}
+          <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">Income sources</h2>
+          <RankedList
+            groups={shown.income_sources}
+            total={cur.income_minor}
+            colorFor={() => 'var(--pos)'}
+            onSelect={onSelectMerchant}
+            emptyText="No income in this period."
+          />
           <div className="h-8" />
         </>
       )}
@@ -292,18 +302,30 @@ const StatTile: React.FC<StatTileProps> = ({ label, value, prev, prevName, prevE
   );
 };
 
-interface RankedListProps {
-  groups: BreakdownGroup[];
+// A ranked row: spending groups (with a category) and income sources share this shape.
+type RankedItem = Pick<BreakdownGroup, 'key' | 'amount_minor' | 'transaction_count'> & {
+  category_name?: string;
+};
+
+interface RankedListProps<T extends RankedItem> {
+  groups: T[];
   total: number;
-  colorFor: (g: BreakdownGroup) => string;
+  colorFor: (g: T) => string;
   onSelect?: (key: string) => void;
+  emptyText?: string;
 }
 
-const RankedList: React.FC<RankedListProps> = ({ groups, total, colorFor, onSelect }) => {
+function RankedList<T extends RankedItem>({
+  groups,
+  total,
+  colorFor,
+  onSelect,
+  emptyText = 'No spending in this period.',
+}: RankedListProps<T>) {
   if (groups.length === 0) {
     return (
       <div className="bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 p-6 text-center text-sm text-ink-2">
-        No spending in this period.
+        {emptyText}
       </div>
     );
   }
