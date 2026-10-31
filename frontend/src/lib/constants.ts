@@ -89,3 +89,21 @@ export function getPeriods(): PeriodOption[] {
   ];
 }
 
+
+const LONG_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+// Period key for one calendar month, e.g. "ym:2026-03".
+export const MONTH_KEY_PREFIX = 'ym:';
+
+// A whole calendar month (YYYY-MM) as a period, e.g. "March 2026".
+export function monthPeriod(ym: string): PeriodOption {
+  const [y, m] = ym.split('-').map(Number);
+  return {
+    key: MONTH_KEY_PREFIX + ym,
+    label: `${LONG_MONTHS[m - 1]} ${y}`,
+    getRange: () => [formatDateISO(new Date(y, m - 1, 1)), formatDateISO(new Date(y, m, 0))],
+  };
+}
