@@ -53,7 +53,7 @@ type ServerInterface interface {
 	// PutApiRulesId Update categorization rule by ID
 	// (PUT /api/rules/{id})
 	PutApiRulesId(w http.ResponseWriter, r *http.Request, id int64)
-	// GetApiSummary Month-at-a-glance totals, monthly trend and top categories/merchants
+	// GetApiSummary Month- or year-at-a-glance totals, monthly trend and top categories/merchants
 	// (GET /api/summary)
 	GetApiSummary(w http.ResponseWriter, r *http.Request, params GetApiSummaryParams)
 	// GetApiTransactions List paginated and filtered transactions
@@ -146,7 +146,7 @@ func (_ Unimplemented) PutApiRulesId(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetApiSummary Month-at-a-glance totals, monthly trend and top categories/merchants
+// GetApiSummary Month- or year-at-a-glance totals, monthly trend and top categories/merchants
 // (GET /api/summary)
 func (_ Unimplemented) GetApiSummary(w http.ResponseWriter, r *http.Request, params GetApiSummaryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -559,6 +559,32 @@ func (siw *ServerInterfaceWrapper) GetApiSummary(w http.ResponseWriter, r *http.
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetApiSummaryParams
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "year" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "year", r.URL.Query(), &params.Year, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "year"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "year", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "month" -------------
 

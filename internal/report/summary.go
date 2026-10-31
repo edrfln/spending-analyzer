@@ -26,9 +26,36 @@ type monthFlows struct {
 	saved  int64
 }
 
-// GetSummary returns month-at-a-glance totals, a monthly trend and the top categories and merchants.
-// Spending figures come from GetBreakdown so they always match the Breakdown view.
+// GetSummary returns month- or year-at-a-glance totals, a monthly trend and the top categories
+// and merchants. Spending figures come from GetBreakdown so they always match the Breakdown view.
 func (s *Service) GetSummary(ctx context.Context, params gen.GetApiSummaryParams) (*gen.SummaryResponse, error) {
+	bounds, err := s.store.Queries().GetTransactionDateBounds(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading transaction date bounds: %w", err)
+	}
+	hasData := len(bounds.FirstDate) >= 7 && len(bounds.LastDate) >= 7
+
+	var res *gen.SummaryResponse
+	if params.Period != nil && *params.Period == gen.GetApiSummaryParamsPeriodYear {
+		res, err = s.yearSummary(ctx, params, bounds.LastDate, hasData)
+	} else {
+		res, err = s.monthSummary(ctx, params, bounds.LastDate, hasData)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	res.HasData = hasData
+	if hasData {
+		first := bounds.FirstDate[:7]
+		latest := bounds.LastDate[:7]
+		res.FirstMonth = &first
+		res.LatestMonth = &latest
+	}
+	return res, nil
+}
+
+func (s *Service) monthSummary(ctx context.Context, params gen.GetApiSummaryParams, lastDate string, hasData bool) (*gen.SummaryResponse, error) {
 	months := defaultSummaryMonths
 	if params.Months != nil {
 		months = *params.Months
@@ -37,13 +64,8 @@ func (s *Service) GetSummary(ctx context.Context, params gen.GetApiSummaryParams
 		return nil, fmt.Errorf("months must be between 1 and %d", maxSummaryMonths)
 	}
 
-	bounds, err := s.store.Queries().GetTransactionDateBounds(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading transaction date bounds: %w", err)
-	}
-	hasData := len(bounds.FirstDate) >= 7 && len(bounds.LastDate) >= 7
-
 	var selected time.Time
+	var err error
 	switch {
 	case params.Month != nil && strings.TrimSpace(*params.Month) != "":
 		selected, err = time.Parse("2006-01", strings.TrimSpace(*params.Month))
@@ -52,7 +74,7 @@ func (s *Service) GetSummary(ctx context.Context, params gen.GetApiSummaryParams
 		}
 	case hasData:
 		// Default to the latest month with data, not today: statements lag behind the calendar.
-		selected, err = time.Parse("2006-01", bounds.LastDate[:7])
+		selected, err = time.Parse("2006-01", lastDate[:7])
 		if err != nil {
 			return nil, fmt.Errorf("parsing latest transaction month: %w", err)
 		}
@@ -73,77 +95,156 @@ func (s *Service) GetSummary(ctx context.Context, params gen.GetApiSummaryParams
 		return nil, err
 	}
 
-	totals := func(m time.Time) (gen.SummaryMonth, error) {
-		res, err := s.monthBreakdown(ctx, m, "cat")
-		if err != nil {
-			return gen.SummaryMonth{}, err
-		}
-		key := m.Format("2006-01")
-		f := flows[key]
-		return gen.SummaryMonth{
-			Month:            key,
-			SpendMinor:       res.TotalSpend,
-			IncomeMinor:      f.income,
-			SavedMinor:       f.saved,
-			NetMinor:         f.income - res.TotalSpend,
-			TransactionCount: res.TransactionCount,
-		}, nil
-	}
-
-	trend := make([]gen.SummaryMonth, 0, months)
-	for m := trendStart; !m.After(selected); m = m.AddDate(0, 1, 0) {
-		t, err := totals(m)
-		if err != nil {
-			return nil, err
-		}
-		trend = append(trend, t)
+	trend, err := s.monthlyTrend(ctx, trendStart, selected, flows)
+	if err != nil {
+		return nil, err
 	}
 	current := trend[len(trend)-1]
 
 	var prev gen.SummaryMonth
 	if len(trend) >= 2 {
 		prev = trend[len(trend)-2]
-	} else if prev, err = totals(previous); err != nil {
+	} else if prev, err = s.periodTotals(ctx, previous.Format("2006-01"), previous, previous, flows); err != nil {
 		return nil, err
 	}
 
-	catRes, err := s.monthBreakdown(ctx, selected, "cat")
+	catRes, err := s.rangeBreakdown(ctx, selected, monthEnd(selected), "cat")
 	if err != nil {
 		return nil, err
 	}
-	merchRes, err := s.monthBreakdown(ctx, selected, "merch")
+	merchRes, err := s.rangeBreakdown(ctx, selected, monthEnd(selected), "merch")
 	if err != nil {
 		return nil, err
 	}
 
-	res := &gen.SummaryResponse{
+	return &gen.SummaryResponse{
+		Period:        gen.SummaryResponsePeriodMonth,
 		Month:         selected.Format("2006-01"),
-		HasData:       hasData,
 		Current:       current,
 		Previous:      prev,
 		Trend:         trend,
 		TopCategories: topGroups(catRes.Groups),
 		TopMerchants:  topGroups(merchRes.Groups),
-	}
-	if hasData {
-		first := bounds.FirstDate[:7]
-		latest := bounds.LastDate[:7]
-		res.FirstMonth = &first
-		res.LatestMonth = &latest
-	}
-	return res, nil
+	}, nil
 }
 
-// monthBreakdown runs the standard breakdown (one-offs excluded) over a whole calendar month.
-func (s *Service) monthBreakdown(ctx context.Context, month time.Time, level string) (*gen.BreakdownResponse, error) {
+// yearSummary covers January through December of one year. While the latest year is still
+// being imported it stops at the latest month with data, and compares against the same
+// months of the previous year so a partial year is never set against a full one.
+func (s *Service) yearSummary(ctx context.Context, params gen.GetApiSummaryParams, lastDate string, hasData bool) (*gen.SummaryResponse, error) {
+	year := time.Now().In(wib).Year()
+	var latest time.Time
+	if hasData {
+		var err error
+		latest, err = time.Parse("2006-01", lastDate[:7])
+		if err != nil {
+			return nil, fmt.Errorf("parsing latest transaction month: %w", err)
+		}
+		year = latest.Year()
+	}
+	if params.Year != nil && strings.TrimSpace(*params.Year) != "" {
+		y, err := time.Parse("2006", strings.TrimSpace(*params.Year))
+		if err != nil {
+			return nil, fmt.Errorf("year must be in YYYY format")
+		}
+		year = y.Year()
+	}
+
+	start := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	through := time.Date(year, time.December, 1, 0, 0, 0, 0, time.UTC)
+	if hasData && latest.Year() == year {
+		through = latest
+	}
+	prevStart := start.AddDate(-1, 0, 0)
+	prevThrough := through.AddDate(-1, 0, 0)
+
+	flows, err := s.monthlyFlows(ctx, prevStart, monthEnd(through))
+	if err != nil {
+		return nil, err
+	}
+
+	trend, err := s.monthlyTrend(ctx, start, through, flows)
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.periodTotals(ctx, start.Format("2006"), start, through, flows)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := s.periodTotals(ctx, prevStart.Format("2006"), prevStart, prevThrough, flows)
+	if err != nil {
+		return nil, err
+	}
+
+	catRes, err := s.rangeBreakdown(ctx, start, monthEnd(through), "cat")
+	if err != nil {
+		return nil, err
+	}
+	merchRes, err := s.rangeBreakdown(ctx, start, monthEnd(through), "merch")
+	if err != nil {
+		return nil, err
+	}
+
+	throughMonth := through.Format("2006-01")
+	avg := current.SpendMinor / int64(len(trend))
+	return &gen.SummaryResponse{
+		Period:                   gen.SummaryResponsePeriodYear,
+		Month:                    start.Format("2006"),
+		ThroughMonth:             &throughMonth,
+		AverageMonthlySpendMinor: &avg,
+		Current:                  current,
+		Previous:                 prev,
+		Trend:                    trend,
+		TopCategories:            topGroups(catRes.Groups),
+		TopMerchants:             topGroups(merchRes.Groups),
+	}, nil
+}
+
+// monthlyTrend returns one SummaryMonth per calendar month from first through last (inclusive).
+func (s *Service) monthlyTrend(ctx context.Context, first, last time.Time, flows map[string]monthFlows) ([]gen.SummaryMonth, error) {
+	var trend []gen.SummaryMonth
+	for m := first; !m.After(last); m = m.AddDate(0, 1, 0) {
+		t, err := s.periodTotals(ctx, m.Format("2006-01"), m, m, flows)
+		if err != nil {
+			return nil, err
+		}
+		trend = append(trend, t)
+	}
+	return trend, nil
+}
+
+// periodTotals sums the months firstMonth through lastMonth (both month starts) under label.
+func (s *Service) periodTotals(ctx context.Context, label string, firstMonth, lastMonth time.Time, flows map[string]monthFlows) (gen.SummaryMonth, error) {
+	res, err := s.rangeBreakdown(ctx, firstMonth, monthEnd(lastMonth), "cat")
+	if err != nil {
+		return gen.SummaryMonth{}, err
+	}
+	var income, saved int64
+	for m := firstMonth; !m.After(lastMonth); m = m.AddDate(0, 1, 0) {
+		f := flows[m.Format("2006-01")]
+		income += f.income
+		saved += f.saved
+	}
+	return gen.SummaryMonth{
+		Month:            label,
+		SpendMinor:       res.TotalSpend,
+		IncomeMinor:      income,
+		SavedMinor:       saved,
+		NetMinor:         income - res.TotalSpend,
+		TransactionCount: res.TransactionCount,
+	}, nil
+}
+
+// rangeBreakdown runs the standard breakdown (one-offs excluded) between two dates, inclusive.
+func (s *Service) rangeBreakdown(ctx context.Context, from, to time.Time, level string) (*gen.BreakdownResponse, error) {
 	lvl := gen.GetApiBreakdownParamsLevel(level)
 	res, err := s.GetBreakdown(ctx, gen.GetApiBreakdownParams{
-		From:  openapi_types.Date{Time: month},
-		To:    openapi_types.Date{Time: monthEnd(month)},
+		From:  openapi_types.Date{Time: from},
+		To:    openapi_types.Date{Time: to},
 		Level: &lvl,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("breakdown for %s: %w", month.Format("2006-01"), err)
+		return nil, fmt.Errorf("breakdown for %s to %s: %w", from.Format("2006-01-02"), to.Format("2006-01-02"), err)
 	}
 	return res, nil
 }
@@ -187,7 +288,7 @@ func (s *Service) monthlyFlows(ctx context.Context, from, to time.Time) (map[str
 
 func isSavingsTransfer(description string) bool {
 	upper := strings.ToUpper(description)
-	return strings.Contains(upper, "BLUSAVING") || strings.Contains(upper, "SAVING")
+	return strings.Contains(upper, "BLUSAVING") || strings.Contains(upper, "SAVING") || strings.Contains(upper, "BLUDEPOSIT")
 }
 
 func topGroups(groups []gen.BreakdownGroup) []gen.BreakdownGroup {

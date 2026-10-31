@@ -552,9 +552,24 @@ paths:
 
   /api/summary:
     get:
-      summary: Month-at-a-glance totals, monthly trend and top categories/merchants
+      summary: Month- or year-at-a-glance totals, monthly trend and top categories/merchants
       operationId: getApiSummary
       parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [month, year]
+            default: month
+          description: Summarise one month or one calendar year
+        - name: year
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}$'
+          description: Year to summarise when period=year (YYYY). Defaults to the latest year that has transactions
         - name: month
           in: query
           required: false
@@ -570,7 +585,7 @@ paths:
             minimum: 1
             maximum: 24
             default: 6
-          description: Number of months in the trend, ending at the selected month
+          description: Number of months in the trend, ending at the selected month (month period only)
       responses:
         '200':
           description: Summary for the selected month
@@ -1178,7 +1193,7 @@ components:
       properties:
         month:
           type: string
-          description: Month in YYYY-MM form
+          description: Month in YYYY-MM form, or the year (YYYY) for the year totals
         spend_minor:
           type: integer
           format: int64
@@ -1190,7 +1205,7 @@ components:
         saved_minor:
           type: integer
           format: int64
-          description: Net amount moved into savings (bluSaving); negative when more was withdrawn than added
+          description: Net amount moved into savings (bluSaving, bluDeposit); negative when more was withdrawn than added
         net_minor:
           type: integer
           format: int64
@@ -1202,6 +1217,7 @@ components:
     SummaryResponse:
       type: object
       required:
+        - period
         - month
         - has_data
         - current
@@ -1210,9 +1226,21 @@ components:
         - top_categories
         - top_merchants
       properties:
+        period:
+          type: string
+          enum: [month, year]
         month:
           type: string
-          description: Selected month (YYYY-MM)
+          description: Selected month (YYYY-MM), or selected year (YYYY) when period=year
+        through_month:
+          type: string
+          nullable: true
+          description: Year period only. Last month included (YYYY-MM); before December while the year is still being imported, and the previous-year comparison covers the same months
+        average_monthly_spend_minor:
+          type: integer
+          format: int64
+          nullable: true
+          description: Year period only. Spending divided by the months up to through_month
         has_data:
           type: boolean
           description: False when no transactions have been imported at all
@@ -1230,16 +1258,16 @@ components:
           $ref: '#/components/schemas/SummaryMonth'
         trend:
           type: array
-          description: One entry per month, oldest first, ending at the selected month
+          description: One entry per month, oldest first, ending at the selected month (year period - January through through_month)
           items:
             $ref: '#/components/schemas/SummaryMonth'
         top_categories:
           type: array
-          description: Up to 5 biggest spending categories in the selected month
+          description: Up to 5 biggest spending categories in the selected month or year
           items:
             $ref: '#/components/schemas/BreakdownGroup'
         top_merchants:
           type: array
-          description: Up to 5 biggest merchants or payees in the selected month
+          description: Up to 5 biggest merchants or payees in the selected month or year
           items:
             $ref: '#/components/schemas/BreakdownGroup'

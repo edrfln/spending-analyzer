@@ -57,6 +57,24 @@ func (e AccountProvider) Valid() bool {
 	}
 }
 
+// Defines values for SummaryResponsePeriod.
+const (
+	SummaryResponsePeriodMonth SummaryResponsePeriod = "month"
+	SummaryResponsePeriodYear  SummaryResponsePeriod = "year"
+)
+
+// Valid indicates whether the value is a known member of the SummaryResponsePeriod enum.
+func (e SummaryResponsePeriod) Valid() bool {
+	switch e {
+	case SummaryResponsePeriodMonth:
+		return true
+	case SummaryResponsePeriodYear:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiBreakdownParamsLevel.
 const (
 	Cat   GetApiBreakdownParamsLevel = "cat"
@@ -72,6 +90,24 @@ func (e GetApiBreakdownParamsLevel) Valid() bool {
 	case Merch:
 		return true
 	case Plat:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiSummaryParamsPeriod.
+const (
+	GetApiSummaryParamsPeriodMonth GetApiSummaryParamsPeriod = "month"
+	GetApiSummaryParamsPeriodYear  GetApiSummaryParamsPeriod = "year"
+)
+
+// Valid indicates whether the value is a known member of the GetApiSummaryParamsPeriod enum.
+func (e GetApiSummaryParamsPeriod) Valid() bool {
+	switch e {
+	case GetApiSummaryParamsPeriodMonth:
+		return true
+	case GetApiSummaryParamsPeriodYear:
 		return true
 	default:
 		return false
@@ -320,13 +356,13 @@ type SummaryMonth struct {
 	// IncomeMinor Incoming transactions classified as income
 	IncomeMinor int64 `json:"income_minor"`
 
-	// Month Month in YYYY-MM form
+	// Month Month in YYYY-MM form, or the year (YYYY) for the year totals
 	Month string `json:"month"`
 
 	// NetMinor income_minor minus spend_minor
 	NetMinor int64 `json:"net_minor"`
 
-	// SavedMinor Net amount moved into savings (bluSaving); negative when more was withdrawn than added
+	// SavedMinor Net amount moved into savings (bluSaving, bluDeposit); negative when more was withdrawn than added
 	SavedMinor int64 `json:"saved_minor"`
 
 	// SpendMinor Real spending, identical to the Breakdown total for the month (fees folded, one-offs excluded)
@@ -338,7 +374,9 @@ type SummaryMonth struct {
 
 // SummaryResponse defines model for SummaryResponse.
 type SummaryResponse struct {
-	Current SummaryMonth `json:"current"`
+	// AverageMonthlySpendMinor Year period only. Spending divided by the months up to through_month
+	AverageMonthlySpendMinor *int64       `json:"average_monthly_spend_minor,omitempty"`
+	Current                  SummaryMonth `json:"current"`
 
 	// FirstMonth Earliest month with transactions (YYYY-MM)
 	FirstMonth *string `json:"first_month,omitempty"`
@@ -349,19 +387,26 @@ type SummaryResponse struct {
 	// LatestMonth Latest month with transactions (YYYY-MM)
 	LatestMonth *string `json:"latest_month,omitempty"`
 
-	// Month Selected month (YYYY-MM)
-	Month    string       `json:"month"`
-	Previous SummaryMonth `json:"previous"`
+	// Month Selected month (YYYY-MM), or selected year (YYYY) when period=year
+	Month    string                `json:"month"`
+	Period   SummaryResponsePeriod `json:"period"`
+	Previous SummaryMonth          `json:"previous"`
 
-	// TopCategories Up to 5 biggest spending categories in the selected month
+	// ThroughMonth Year period only. Last month included (YYYY-MM); before December while the year is still being imported, and the previous-year comparison covers the same months
+	ThroughMonth *string `json:"through_month,omitempty"`
+
+	// TopCategories Up to 5 biggest spending categories in the selected month or year
 	TopCategories []BreakdownGroup `json:"top_categories"`
 
-	// TopMerchants Up to 5 biggest merchants or payees in the selected month
+	// TopMerchants Up to 5 biggest merchants or payees in the selected month or year
 	TopMerchants []BreakdownGroup `json:"top_merchants"`
 
-	// Trend One entry per month, oldest first, ending at the selected month
+	// Trend One entry per month, oldest first, ending at the selected month (year period - January through through_month)
 	Trend []SummaryMonth `json:"trend"`
 }
+
+// SummaryResponsePeriod defines model for SummaryResponse.Period.
+type SummaryResponsePeriod string
 
 // TransactionListResponse defines model for TransactionListResponse.
 type TransactionListResponse struct {
@@ -467,12 +512,21 @@ type GetApiNotCountedParams struct {
 
 // GetApiSummaryParams defines parameters for GetApiSummary.
 type GetApiSummaryParams struct {
+	// Period Summarise one month or one calendar year
+	Period *GetApiSummaryParamsPeriod `form:"period,omitempty" json:"period,omitempty"`
+
+	// Year Year to summarise when period=year (YYYY). Defaults to the latest year that has transactions
+	Year *string `form:"year,omitempty" json:"year,omitempty"`
+
 	// Month Month to summarise (YYYY-MM). Defaults to the latest month that has transactions
 	Month *string `form:"month,omitempty" json:"month,omitempty"`
 
-	// Months Number of months in the trend, ending at the selected month
+	// Months Number of months in the trend, ending at the selected month (month period only)
 	Months *int `form:"months,omitempty" json:"months,omitempty"`
 }
+
+// GetApiSummaryParamsPeriod defines parameters for GetApiSummary.
+type GetApiSummaryParamsPeriod string
 
 // GetApiTransactionsParams defines parameters for GetApiTransactions.
 type GetApiTransactionsParams struct {
