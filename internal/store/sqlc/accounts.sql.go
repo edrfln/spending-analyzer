@@ -197,6 +197,42 @@ func (q *Queries) ListAccountsWithLastImport(ctx context.Context) ([]ListAccount
 	return items, nil
 }
 
+const setAccountNo = `-- name: SetAccountNo :execrows
+UPDATE accounts
+SET account_no = ?
+WHERE id = ?
+`
+
+type SetAccountNoParams struct {
+	AccountNo string `json:"account_no"`
+	ID        int64  `json:"id"`
+}
+
+func (q *Queries) SetAccountNo(ctx context.Context, arg SetAccountNoParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountNo, arg.AccountNo, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAccountNoIfEmpty = `-- name: SetAccountNoIfEmpty :exec
+UPDATE accounts
+SET account_no = ?
+WHERE id = ? AND (account_no IS NULL OR account_no = '')
+`
+
+type SetAccountNoIfEmptyParams struct {
+	AccountNo string `json:"account_no"`
+	ID        int64  `json:"id"`
+}
+
+// Records the account number read from a statement, without overwriting one set by the user.
+func (q *Queries) SetAccountNoIfEmpty(ctx context.Context, arg SetAccountNoIfEmptyParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountNoIfEmpty, arg.AccountNo, arg.ID)
+	return err
+}
+
 const updateAccount = `-- name: UpdateAccount :one
 UPDATE accounts
 SET provider = ?,

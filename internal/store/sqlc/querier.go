@@ -66,6 +66,9 @@ type Querier interface {
 	// Moves rows owned by the given import to another import that also contains
 	// them, so the cascade from deleting the import leaves them in place.
 	ReassignSharedImportTransactions(ctx context.Context, importID int64) error
+	SetAccountNo(ctx context.Context, arg SetAccountNoParams) (int64, error)
+	// Records the account number read from a statement, without overwriting one set by the user.
+	SetAccountNoIfEmpty(ctx context.Context, arg SetAccountNoIfEmptyParams) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
 	UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error)
 	UpdateCategoryRule(ctx context.Context, arg UpdateCategoryRuleParams) (CategoryRule, error)

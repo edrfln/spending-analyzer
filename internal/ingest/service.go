@@ -290,6 +290,14 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 			return fmt.Errorf("inserting import record: %w", err)
 		}
 
+		// Remember the account number printed on the statement so transfers to this
+		// account from the user's other banks are recognised as their own.
+		if acctNo := domain.NormalizeAccountNo(stmt.AccountNo); acctNo != "" {
+			if err := q.SetAccountNoIfEmpty(ctx, sqlc.SetAccountNoIfEmptyParams{AccountNo: acctNo, ID: account.ID}); err != nil {
+				return fmt.Errorf("saving account number: %w", err)
+			}
+		}
+
 		addedRows := 0
 		skippedRows := 0
 

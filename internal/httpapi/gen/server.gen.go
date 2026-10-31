@@ -17,6 +17,9 @@ type ServerInterface interface {
 	// GetApiAccounts List all accounts with tracked status and latest import metadata
 	// (GET /api/accounts)
 	GetApiAccounts(w http.ResponseWriter, r *http.Request)
+	// PatchApiAccountsId Set an account's number so transfers to it from your other banks count as your own
+	// (PATCH /api/accounts/{id})
+	PatchApiAccountsId(w http.ResponseWriter, r *http.Request, id int64)
 	// GetApiBreakdown Spending breakdown aggregated by category, platform, or merchant
 	// (GET /api/breakdown)
 	GetApiBreakdown(w http.ResponseWriter, r *http.Request, params GetApiBreakdownParams)
@@ -71,6 +74,12 @@ type Unimplemented struct{}
 // GetApiAccounts List all accounts with tracked status and latest import metadata
 // (GET /api/accounts)
 func (_ Unimplemented) GetApiAccounts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchApiAccountsId Set an account's number so transfers to it from your other banks count as your own
+// (PATCH /api/accounts/{id})
+func (_ Unimplemented) PatchApiAccountsId(w http.ResponseWriter, r *http.Request, id int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -178,6 +187,32 @@ func (siw *ServerInterfaceWrapper) GetApiAccounts(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetApiAccounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchApiAccountsId operation middleware
+func (siw *ServerInterfaceWrapper) PatchApiAccountsId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchApiAccountsId(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -887,6 +922,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/accounts", wrapper.GetApiAccounts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/accounts/{id}", wrapper.PatchApiAccountsId)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/transactions", wrapper.GetApiTransactions)
