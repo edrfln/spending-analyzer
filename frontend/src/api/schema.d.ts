@@ -574,6 +574,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                /** @description Only imports for this account; the total then counts that account's imports */
+                account_id?: number;
+                /** @description Order of the list. period_* sorts by the statement period end, imported_desc by import time */
+                sort?: "imported_desc" | "period_desc" | "period_asc";
             };
             header?: never;
             path?: never;

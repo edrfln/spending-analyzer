@@ -96,6 +96,27 @@ func (e GetApiBreakdownParamsLevel) Valid() bool {
 	}
 }
 
+// Defines values for GetApiImportsParamsSort.
+const (
+	ImportedDesc GetApiImportsParamsSort = "imported_desc"
+	PeriodAsc    GetApiImportsParamsSort = "period_asc"
+	PeriodDesc   GetApiImportsParamsSort = "period_desc"
+)
+
+// Valid indicates whether the value is a known member of the GetApiImportsParamsSort enum.
+func (e GetApiImportsParamsSort) Valid() bool {
+	switch e {
+	case ImportedDesc:
+		return true
+	case PeriodAsc:
+		return true
+	case PeriodDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiSummaryParamsPeriod.
 const (
 	GetApiSummaryParamsPeriodMonth GetApiSummaryParamsPeriod = "month"
@@ -519,7 +540,16 @@ type GetApiBreakdownParamsLevel string
 type GetApiImportsParams struct {
 	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// AccountId Only imports for this account; the total then counts that account's imports
+	AccountId *int64 `form:"account_id,omitempty" json:"account_id,omitempty"`
+
+	// Sort Order of the list. period_* sorts by the statement period end, imported_desc by import time
+	Sort *GetApiImportsParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
+
+// GetApiImportsParamsSort defines parameters for GetApiImports.
+type GetApiImportsParamsSort string
 
 // PostApiImportsMultipartBody defines parameters for PostApiImports.
 type PostApiImportsMultipartBody struct {

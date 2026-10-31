@@ -457,3 +457,78 @@ func TestImportsListPastDefaultPageSize(t *testing.T) {
 	}
 	assert.Len(t, seen, totalSeeded)
 }
+
+// TestImportsListAccountFilterAndSort covers the per-account history page: filtering by
+// account (with that account's own total) and ordering by statement period either way.
+func TestImportsListAccountFilterAndSort(t *testing.T) {
+	rig := setupTestRig(t)
+	ctx := context.Background()
+
+	// Imported out of period order on purpose; account 1 gets 3 statements, account 2 gets 2.
+	seed := []struct {
+		account int64
+		end     string
+	}{
+		{1, "2026-03-31"}, {2, "2026-01-31"}, {1, "2026-01-31"}, {2, "2026-02-28"}, {1, "2026-02-28"},
+	}
+	for i, sd := range seed {
+		_, err := rig.store.Queries().CreateImport(ctx, sqlc.CreateImportParams{
+			AccountID:      sd.account,
+			FileHash:       fmt.Sprintf("filter_hash_%d", i),
+			PeriodStart:    sql.NullString{String: sd.end[:8] + "01", Valid: true},
+			PeriodEnd:      sql.NullString{String: sd.end, Valid: true},
+			OpeningBalance: int64(i),
+			ClosingBalance: int64(i + 1),
+		})
+		require.NoError(t, err)
+	}
+
+	get := func(query string) (*httptest.ResponseRecorder, gen.ImportListResponse) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		rig.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/imports"+query, nil))
+		var list gen.ImportListResponse
+		if rec.Code == http.StatusOK {
+			require.NoError(t, json.NewDecoder(rec.Body).Decode(&list))
+		}
+		return rec, list
+	}
+	ends := func(l gen.ImportListResponse) []string {
+		out := make([]string, 0, len(l.Items))
+		for _, it := range l.Items {
+			out = append(out, it.PeriodEnd.Format("2006-01-02"))
+		}
+		return out
+	}
+
+	_, acct1 := get("?account_id=1")
+	assert.Equal(t, 3, acct1.Total)
+	assert.Len(t, acct1.Items, 3)
+	for _, it := range acct1.Items {
+		assert.Equal(t, int64(1), it.AccountId)
+	}
+
+	_, acct2 := get("?account_id=2&limit=1")
+	assert.Equal(t, 2, acct2.Total, "total counts the account, not the page")
+	assert.Len(t, acct2.Items, 1)
+
+	_, none := get("?account_id=4")
+	assert.Equal(t, 0, none.Total)
+	assert.NotNil(t, none.Items)
+	assert.Empty(t, none.Items)
+
+	_, desc := get("?sort=period_desc")
+	assert.Equal(t, []string{"2026-03-31", "2026-02-28", "2026-02-28", "2026-01-31", "2026-01-31"}, ends(desc))
+
+	_, asc := get("?sort=period_asc")
+	assert.Equal(t, []string{"2026-01-31", "2026-01-31", "2026-02-28", "2026-02-28", "2026-03-31"}, ends(asc))
+
+	_, ascAcct1 := get("?account_id=1&sort=period_asc&limit=2&offset=1")
+	assert.Equal(t, []string{"2026-02-28", "2026-03-31"}, ends(ascAcct1))
+	assert.Equal(t, 3, ascAcct1.Total)
+
+	for _, q := range []string{"?sort=bogus", "?account_id=0", "?account_id=-3"} {
+		rec, _ := get(q)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, q)
+	}
+}

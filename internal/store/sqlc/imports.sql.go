@@ -33,6 +33,19 @@ func (q *Queries) CountImports(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countImportsForAccount = `-- name: CountImportsForAccount :one
+SELECT COUNT(*) FROM imports
+WHERE (CAST(?1 AS INTEGER) = 0 OR account_id = CAST(?1 AS INTEGER))
+`
+
+// account_id 0 counts every account.
+func (q *Queries) CountImportsForAccount(ctx context.Context, accountID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countImportsForAccount, accountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countTransactionsPerImport = `-- name: CountTransactionsPerImport :many
 SELECT import_id, COUNT(*) AS row_count
 FROM import_transactions
@@ -224,17 +237,110 @@ func (q *Queries) ListImports(ctx context.Context) ([]Import, error) {
 
 const listImportsPage = `-- name: ListImportsPage :many
 SELECT id, account_id, file_hash, period_start, period_end, opening_balance, closing_balance, imported_at FROM imports
+WHERE (CAST(?1 AS INTEGER) = 0 OR account_id = CAST(?1 AS INTEGER))
 ORDER BY imported_at DESC, id DESC
-LIMIT ? OFFSET ?
+LIMIT ?3 OFFSET ?2
 `
 
 type ListImportsPageParams struct {
-	Limit  int64 `json:"limit"`
-	Offset int64 `json:"offset"`
+	AccountID  int64 `json:"account_id"`
+	PageOffset int64 `json:"page_offset"`
+	PageLimit  int64 `json:"page_limit"`
 }
 
+// account_id 0 means every account. Ties fall back to import time and id so paging stays stable.
 func (q *Queries) ListImportsPage(ctx context.Context, arg ListImportsPageParams) ([]Import, error) {
-	rows, err := q.db.QueryContext(ctx, listImportsPage, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, listImportsPage, arg.AccountID, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Import{}
+	for rows.Next() {
+		var i Import
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.FileHash,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.OpeningBalance,
+			&i.ClosingBalance,
+			&i.ImportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImportsPageByPeriodAsc = `-- name: ListImportsPageByPeriodAsc :many
+SELECT id, account_id, file_hash, period_start, period_end, opening_balance, closing_balance, imported_at FROM imports
+WHERE (CAST(?1 AS INTEGER) = 0 OR account_id = CAST(?1 AS INTEGER))
+ORDER BY COALESCE(period_end, '') ASC, imported_at DESC, id DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type ListImportsPageByPeriodAscParams struct {
+	AccountID  int64 `json:"account_id"`
+	PageOffset int64 `json:"page_offset"`
+	PageLimit  int64 `json:"page_limit"`
+}
+
+func (q *Queries) ListImportsPageByPeriodAsc(ctx context.Context, arg ListImportsPageByPeriodAscParams) ([]Import, error) {
+	rows, err := q.db.QueryContext(ctx, listImportsPageByPeriodAsc, arg.AccountID, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Import{}
+	for rows.Next() {
+		var i Import
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.FileHash,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.OpeningBalance,
+			&i.ClosingBalance,
+			&i.ImportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImportsPageByPeriodDesc = `-- name: ListImportsPageByPeriodDesc :many
+SELECT id, account_id, file_hash, period_start, period_end, opening_balance, closing_balance, imported_at FROM imports
+WHERE (CAST(?1 AS INTEGER) = 0 OR account_id = CAST(?1 AS INTEGER))
+ORDER BY COALESCE(period_end, '') DESC, imported_at DESC, id DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type ListImportsPageByPeriodDescParams struct {
+	AccountID  int64 `json:"account_id"`
+	PageOffset int64 `json:"page_offset"`
+	PageLimit  int64 `json:"page_limit"`
+}
+
+func (q *Queries) ListImportsPageByPeriodDesc(ctx context.Context, arg ListImportsPageByPeriodDescParams) ([]Import, error) {
+	rows, err := q.db.QueryContext(ctx, listImportsPageByPeriodDesc, arg.AccountID, arg.PageOffset, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}

@@ -263,17 +263,39 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 		offset = *params.Offset
 	}
 
-	total, err := s.store.Queries().CountImports(ctx)
+	var accountID int64 // 0 lists every account
+	if params.AccountId != nil {
+		if *params.AccountId < 1 {
+			writeError(w, http.StatusBadRequest, "bad_request", "account_id must be a positive account id")
+			return
+		}
+		accountID = *params.AccountId
+	}
+	sort := gen.ImportedDesc
+	if params.Sort != nil {
+		sort = *params.Sort
+	}
+
+	q := s.store.Queries()
+	total, err := q.CountImportsForAccount(ctx, accountID)
 	if err != nil {
 		s.logger.Error("failed to count imports", slog.String("error", err.Error()))
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list imports")
 		return
 	}
 
-	paged, err := s.store.Queries().ListImportsPage(ctx, sqlc.ListImportsPageParams{
-		Limit:  int64(limit),
-		Offset: int64(offset),
-	})
+	var paged []sqlc.Import
+	switch sort {
+	case gen.ImportedDesc:
+		paged, err = q.ListImportsPage(ctx, sqlc.ListImportsPageParams{AccountID: accountID, PageLimit: int64(limit), PageOffset: int64(offset)})
+	case gen.PeriodDesc:
+		paged, err = q.ListImportsPageByPeriodDesc(ctx, sqlc.ListImportsPageByPeriodDescParams{AccountID: accountID, PageLimit: int64(limit), PageOffset: int64(offset)})
+	case gen.PeriodAsc:
+		paged, err = q.ListImportsPageByPeriodAsc(ctx, sqlc.ListImportsPageByPeriodAscParams{AccountID: accountID, PageLimit: int64(limit), PageOffset: int64(offset)})
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "sort must be imported_desc, period_desc or period_asc")
+		return
+	}
 	if err != nil {
 		s.logger.Error("failed to query imports", slog.String("error", err.Error()))
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list imports")
