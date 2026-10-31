@@ -279,11 +279,20 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 		plan.kind = "spend"
 
 		// Rule-based categorization
-		desc := txn.RawDescription
-		if merchant := hintMerchant[txn.ID]; merchant != "" {
-			desc += " " + merchant
+		// A bank debit that only says "GoPay" is categorised by what the e-wallet statement
+		// says it bought; a broad rule on the bank's own text must not win over that.
+		var matchRes categorize.MatchResult
+		merchant := hintMerchant[txn.ID]
+		if merchant != "" {
+			matchRes = p.categorizer.Match(ctx, merchant, "", rules, catMapByName, platMapByName)
 		}
-		matchRes := p.categorizer.Match(ctx, desc, txn.CounterpartyName, rules, catMapByName, platMapByName)
+		if merchant == "" || !matchRes.RuleID.Valid {
+			desc := txn.RawDescription
+			if merchant != "" {
+				desc += " " + merchant
+			}
+			matchRes = p.categorizer.Match(ctx, desc, txn.CounterpartyName, rules, catMapByName, platMapByName)
+		}
 		if matchRes.KindOverride != "" {
 			plan.kind = matchRes.KindOverride
 		}

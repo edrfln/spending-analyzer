@@ -2,6 +2,7 @@ package enrich
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/edrfln/spending-analyzer/internal/categorize"
@@ -89,6 +90,17 @@ func TestPipeline_PaymentHintCategorisesBankDebit(t *testing.T) {
 			t.Fatalf("inserting transaction: %v", err)
 		}
 	}
+	// A broad rule on the bank's own wording must not beat the merchant the hint names.
+	food, err := q.GetCategoryByName(ctx, "Food")
+	if err != nil {
+		t.Fatalf("food category: %v", err)
+	}
+	if _, err := q.CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
+		Priority: 200, MatchField: "raw_description", Pattern: "GoPay",
+		CategoryID: sql.NullInt64{Int64: food.ID, Valid: true},
+	}); err != nil {
+		t.Fatalf("creating rule: %v", err)
+	}
 	if err := q.InsertPaymentHint(ctx, sqlc.InsertPaymentHintParams{
 		ImportID: imp.ID, PostedAt: "2026-09-10T10:01:00+07:00", AmountMinor: -4500000, Merchant: "Apotek Contoh Sehat", Ref: "r1",
 	}); err != nil {
@@ -110,7 +122,7 @@ func TestPipeline_PaymentHintCategorisesBankDebit(t *testing.T) {
 		if err != nil {
 			t.Fatalf("enrichment: %v", err)
 		}
-		want := "Uncategorized"
+		want := "Food" // the broad GoPay rule still applies without a hint
 		if tx.AmountMinor == -4500000 {
 			want = "Health"
 		}
