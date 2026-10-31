@@ -28,13 +28,13 @@ func TestPipeline_TopUpValasAndTokopediaRules(t *testing.T) {
 		wantKind string
 		wantCat  string
 	}{
-		{"Top Up E-Wallet | OVO 089525694942 | 17858210481310094442", -30000000, "untracked_transfer", ""},
-		{"Top Up Uang Elektronik | Flazz BCA - 0145202003911276 | 1789555446431142", -2100000, "untracked_transfer", ""},
-		{"Beli Valas - Dolar AS | bluAccount | X1790664484374146", -41395400, "untracked_transfer", ""},
-		{"Jual Valas - Dolar AS | bluAccount | X1790664484399999", 41000000, "untracked_transfer", ""},
-		{"Pembayaran QRIS | PT Tokopedia 59400 | 0467807548z5jaa60830", -10806000, "spend", "Shopping"},
-		{"Pembayaran QRIS | Arrabox G510351665 | XxbTpyiVRpfem5a50342", -2200000, "spend", "Uncategorized"},
-		{"Tarik Tunai | Z3HH | 1780186556453828", -10000000, "spend", "Cash"},
+		{"Top Up E-Wallet | OVO 081200000001 | 17800000000000000001", -30000000, "untracked_transfer", ""},
+		{"Top Up Uang Elektronik | Flazz BCA - 0145000000000001 | 1789000000000001", -2100000, "untracked_transfer", ""},
+		{"Beli Valas - Dolar AS | bluAccount | X1790000000000001", -40000000, "untracked_transfer", ""},
+		{"Jual Valas - Dolar AS | bluAccount | X1790000000000002", 41000000, "untracked_transfer", ""},
+		{"Pembayaran QRIS | PT Tokopedia 59400 | 0460000000a0aaa00001", -10000000, "spend", "Shopping"},
+		{"Pembayaran QRIS | Arrabox G500000001 | XxAbCdEfGhIjk5a00001", -2200000, "spend", "Uncategorized"},
+		{"Tarik Tunai | A1B2 | 1780000000000003", -10000000, "spend", "Cash"},
 		{"Penempatan bluDeposit 1 bulan | bluDeposit bluDeposit 1", -100000000, "internal_transfer", "Savings"},
 		{"Pencairan bluDeposit | bluDeposit bluDeposit 1", 100000000, "internal_transfer", "Savings"},
 	}
