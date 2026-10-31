@@ -518,8 +518,11 @@ type PostApiImportsMultipartBody struct {
 	// AccountId Optional target account ID override
 	AccountId *int64 `json:"account_id,omitempty"`
 
-	// File Statement file (Blu CSV, Jago PDF, or SeaBank PDF), at most 20 MB
+	// File Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
 	File openapi_types.File `json:"file"`
+
+	// Password Password of an encrypted statement PDF. Used only to open the file; never stored. A missing or wrong password returns 422 with error "password_required"
+	Password *string `json:"password,omitempty"`
 }
 
 // GetApiNotCountedParams defines parameters for GetApiNotCounted.

@@ -17,11 +17,15 @@ const (
 	FormatBluCSV     Format = "blu"
 	FormatJagoPDF    Format = "jago"
 	FormatSeaBankPDF Format = "seabank"
+	FormatSaquPDF    Format = "saqu"
 	FormatAutoPDF    Format = "auto" // PDF whose provider is resolved by the Python parser
 	FormatUnknown    Format = "unknown"
 )
 
 var (
+	// ErrPasswordRequired means the statement PDF is encrypted and no password, or the
+	// wrong one, was supplied.
+	ErrPasswordRequired  = errors.New("statement is password-protected or the password is wrong")
 	ErrUnsupportedFormat = errors.New("unsupported statement format")
 	ErrEmptyFile         = errors.New("empty statement file")
 	ErrAccountMismatch   = errors.New("account does not match statement provider")
@@ -61,6 +65,9 @@ func DetectFormat(data []byte) (Format, error) {
 		}
 		if strings.Contains(pdfText, "seabank") || strings.Contains(pdfText, "rekening koran") || strings.Contains(pdfText, "pt bank seabank indonesia") {
 			return FormatSeaBankPDF, nil
+		}
+		if strings.Contains(pdfText, "bank saqu") || strings.Contains(pdfText, "saku utama") {
+			return FormatSaquPDF, nil
 		}
 		return FormatUnknown, fmt.Errorf("%w: unrecognized PDF statement", ErrUnsupportedFormat)
 	}

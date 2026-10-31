@@ -18,6 +18,11 @@ export const ImportsView: React.FC = () => {
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [deleting, setDeleting] = useState<boolean>(false);
 
+  // Password-protected statement waiting for its password
+  const [lockedFile, setLockedFile] = useState<File | null>(null);
+  const [statementPassword, setStatementPassword] = useState<string>('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
   // Account number editor
   const [editAccount, setEditAccount] = useState<any | null>(null);
   const [accountNoInput, setAccountNoInput] = useState<string>('');
@@ -81,13 +86,27 @@ export const ImportsView: React.FC = () => {
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     haptic();
+    await uploadStatement(file);
+  };
+
+  const handlePasswordSubmit = async () => {
+    if (!lockedFile || !statementPassword) return;
+    haptic();
+    await uploadStatement(lockedFile, statementPassword);
+  };
+
+  // Uploads a statement; a password-protected PDF opens the password sheet and is retried
+  // from there. The password lives only in this sheet's state and is sent once.
+  const uploadStatement = async (file: File, password?: string) => {
     setUploading(true);
 
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (password) {
+        formData.append('password', password);
+      }
 
       const res = await fetch('/api/imports', {
         method: 'POST',
@@ -95,6 +114,16 @@ export const ImportsView: React.FC = () => {
       });
 
       const data = await res.json();
+
+      if (res.status === 422 && data?.error === 'password_required') {
+        setLockedFile(file);
+        setStatementPassword('');
+        setPasswordError(password ? data.message || 'That password did not open the statement.' : null);
+        return;
+      }
+      setLockedFile(null);
+      setStatementPassword('');
+      setPasswordError(null);
 
       if (!res.ok) {
         const errMsg = data?.message || data?.error || 'Import failed.';
@@ -204,7 +233,7 @@ export const ImportsView: React.FC = () => {
           className="sr-only"
         />
         <p className="text-center text-ink-2 text-sm mt-2 mb-6">
-          Blu CSV, Jago PDF or SeaBank PDF. Opens Files on mobile.
+          Blu CSV, or a Jago, SeaBank or Bank Saqu PDF. Opens Files on mobile.
         </p>
       </div>
 
@@ -398,6 +427,66 @@ export const ImportsView: React.FC = () => {
             </button>
           </div>
         </div>
+      </BottomSheet>
+
+      {/* Statement Password Sheet */}
+      <BottomSheet
+        isOpen={!!lockedFile}
+        onClose={() => {
+          setLockedFile(null);
+          setStatementPassword('');
+          setPasswordError(null);
+        }}
+        title="Statement password"
+      >
+        {lockedFile && (
+          <form
+            className="pt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handlePasswordSubmit();
+            }}
+          >
+            <p className="text-sm text-ink-2 mb-4">
+              <span className="font-semibold text-ink break-all">{lockedFile.name}</span> is locked by the
+              bank. Enter the password the bank set for its e-statements. It is only used to open this file
+              and is not saved.
+            </p>
+            <label className="block">
+              <span className="block text-sm font-semibold text-ink mb-1.5">Password</span>
+              <input
+                type="password"
+                autoComplete="off"
+                value={statementPassword}
+                onChange={(e) => setStatementPassword(e.target.value)}
+                className="w-full bg-paper border border-line rounded-xl px-3.5 min-h-[48px] text-[17px] text-ink outline-none focus:border-ink"
+              />
+            </label>
+            {passwordError && <p className="text-sm text-neg mt-2">{passwordError}</p>}
+
+            <div className="space-y-2 mt-6">
+              <button
+                type="submit"
+                disabled={uploading || !statementPassword}
+                className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+              >
+                {uploading ? 'Opening statement...' : 'Import statement'}
+              </button>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => {
+                  setLockedFile(null);
+                  setStatementPassword('');
+                  setPasswordError(null);
+                }}
+                className="w-full min-h-[46px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </BottomSheet>
 
       {/* Account Number Sheet */}

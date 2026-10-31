@@ -20,11 +20,15 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Statement file (Blu CSV, Jago PDF, or SeaBank PDF), at most 20 MB
+                  description: Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
                 account_id:
                   type: integer
                   format: int64
                   description: Optional target account ID override
+                password:
+                  type: string
+                  format: password
+                  description: Password of an encrypted statement PDF. Used only to open the file; never stored. A missing or wrong password returns 422 with error "password_required"
       responses:
         '200':
           description: This exact file was imported before; the existing import is returned and nothing new is stored
