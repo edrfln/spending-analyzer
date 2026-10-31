@@ -33,11 +33,11 @@ func TestPostApiImports_GoPayHistory(t *testing.T) {
 	var res gen.ImportResult
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&res))
 	assert.Equal(t, "gopay", res.Provider)
-	assert.Equal(t, 2, res.TotalRows)
+	assert.Equal(t, 4, res.TotalRows)
 	require.NotNil(t, res.ExcludedRows)
-	assert.Equal(t, 4, *res.ExcludedRows)
+	assert.Equal(t, 2, *res.ExcludedRows)
 	assert.Equal(t, int64(0), res.OpeningBalance)
-	assert.Equal(t, int64(-8350000), res.ClosingBalance)
+	assert.Equal(t, int64(-8700000), res.ClosingBalance)
 
 	// The wallet number printed on the statement is learned like a bank account number.
 	assert.Equal(t, "081200000001", listAccounts(t, rig)["gopay"].AccountNo)

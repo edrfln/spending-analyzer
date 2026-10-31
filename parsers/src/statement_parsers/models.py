@@ -24,6 +24,17 @@ class Transaction(BaseModel):
     type: Optional[str] = None
 
 
+class PaymentHint(BaseModel):
+    """A GoPay payment funded by a bank account: what it was for, to label that bank's row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    posted_at: str
+    amount: int
+    merchant: str
+    ref: Optional[str] = None
+
+
 class StatementOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -35,3 +46,6 @@ class StatementOutput(BaseModel):
     transactions: list[Transaction]
     # Rows in the statement left out on purpose (e.g. paid from another account's own statement).
     excluded_rows: int = 0
+    # GoPay payments funded by a bank account; the bank's statement shows the money leaving
+    # but not what it bought, so these name the merchant.
+    payment_hints: list[PaymentHint] = []

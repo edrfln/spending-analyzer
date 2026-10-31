@@ -48,6 +48,7 @@ type Querier interface {
 	// posted_at carries the statement's local offset, so the first 10 characters are the local date.
 	GetTransactionDateBounds(ctx context.Context) (GetTransactionDateBoundsRow, error)
 	GetTransactionWithEnrichment(ctx context.Context, id int64) (GetTransactionWithEnrichmentRow, error)
+	InsertPaymentHint(ctx context.Context, arg InsertPaymentHintParams) error
 	InsertTransaction(ctx context.Context, arg InsertTransactionParams) (int64, error)
 	LinkImportTransaction(ctx context.Context, arg LinkImportTransactionParams) error
 	ListAccounts(ctx context.Context) ([]Account, error)
@@ -64,6 +65,7 @@ type Querier interface {
 	ListImportsPageByPeriodAsc(ctx context.Context, arg ListImportsPageByPeriodAscParams) ([]Import, error)
 	ListImportsPageByPeriodDesc(ctx context.Context, arg ListImportsPageByPeriodDescParams) ([]Import, error)
 	ListMerchants(ctx context.Context) ([]Merchant, error)
+	ListPaymentHints(ctx context.Context) ([]PaymentHint, error)
 	ListPlatforms(ctx context.Context) ([]Platform, error)
 	ListTransactionsByAccount(ctx context.Context, accountID int64) ([]Transaction, error)
 	ListTransactionsByImport(ctx context.Context, importID int64) ([]Transaction, error)

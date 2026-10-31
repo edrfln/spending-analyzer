@@ -191,7 +191,7 @@ func (s *Service) ImportBytesWithPassword(ctx context.Context, accountID int64, 
 
 	// An empty parse almost always means the parser did not understand the
 	// layout; importing it would silently record a 0-row "success".
-	if len(stmt.Transactions) == 0 {
+	if len(stmt.Transactions) == 0 && len(stmt.PaymentHints) == 0 {
 		return nil, fmt.Errorf("%w: no transactions found in statement", ErrParseFailed)
 	}
 
@@ -352,6 +352,18 @@ func (s *Service) ImportBytesWithPassword(ctx context.Context, accountID int64, 
 				TransactionID: stored.ID,
 			}); err != nil {
 				return fmt.Errorf("linking transaction to import: %w", err)
+			}
+		}
+
+		for _, h := range stmt.PaymentHints {
+			if err := q.InsertPaymentHint(ctx, sqlc.InsertPaymentHintParams{
+				ImportID:    imp.ID,
+				PostedAt:    h.PostedAt.Format(time.RFC3339),
+				AmountMinor: h.AmountMinor,
+				Merchant:    h.Merchant,
+				Ref:         h.Ref,
+			}); err != nil {
+				return fmt.Errorf("inserting payment hint: %w", err)
 			}
 		}
 

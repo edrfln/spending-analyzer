@@ -64,6 +64,17 @@ type ParsedStatement struct {
 	// ExcludedRows counts statement rows the parser left out on purpose.
 	ExcludedRows int
 	Transactions []ParsedTransaction
+	// PaymentHints name what bank-funded payments in this statement were for.
+	PaymentHints []ParsedPaymentHint
+}
+
+// ParsedPaymentHint is a payment made through an e-wallet but funded by a bank account. The
+// bank's own statement shows the money leaving but not the merchant; this supplies it.
+type ParsedPaymentHint struct {
+	PostedAt    time.Time
+	AmountMinor int64
+	Merchant    string
+	Ref         string
 }
 
 // ParsedTransaction represents an extracted transaction prior to DB insertion.

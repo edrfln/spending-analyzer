@@ -8,7 +8,7 @@ from statement_parsers.common.amounts import parse_amount
 from statement_parsers.common.balance import BalanceCheckError
 from statement_parsers.common.months import WIB, format_wib, parse_month
 from statement_parsers.common.rows import cluster_words_into_lines, match_column
-from statement_parsers.models import AccountInfo, StatementOutput, Transaction
+from statement_parsers.models import AccountInfo, PaymentHint, StatementOutput, Transaction
 
 PERIOD_PATTERN = re.compile(
     r"Periode transaksi\s*:\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s*-\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})",
@@ -21,9 +21,10 @@ TIME_PATTERN = re.compile(r"^(\d{2}):(\d{2})$")
 TOTALS_PATTERN = re.compile(r"^(\d[\d.]*)\s+(\d[\d.]*)\s+Rp\s*(\d[\d.]*)\s+Rp\s*(\d[\d.]*)$", re.MULTILINE)
 PHONE_PATTERN = re.compile(r"\+?62\d{8,13}")
 
-# A payment method is GoPay's own money (balance, Coins, Later). Anything else is another
-# account paying through GoPay and is already in that account's own statement.
-GOPAY_OWN_METHOD = re.compile(r"^gopay\b", re.IGNORECASE)
+# A payment method is GoPay's own money: "Tabungan by Jago" is the GoPay balance (Saldo),
+# "Simpanan" its savings pocket, plus GoPay Later and Coins. Anything else (plain "Jago" is
+# Bank Jago) is another account paying through GoPay and is already in that account's statement.
+GOPAY_OWN_METHOD = re.compile(r"^(gopay\b|tabungan by jago|simpanan)", re.IGNORECASE)
 
 
 def _parse_period_date(text: str) -> datetime:
@@ -177,30 +178,38 @@ def parse_gopay(file_path: str, password: str | None = None) -> StatementOutput:
         )
 
     transactions: list[Transaction] = []
+    hints: list[PaymentHint] = []
     balance = 0
     for r in parsed:
         funded_by_gopay = bool(r["methods"]) and all(GOPAY_OWN_METHOD.match(m.strip()) for m in r["methods"])
-        if r["amount"] is None or not funded_by_gopay:
-            continue
-
         year, month, day = r["date"]
         hour, minute = (int(p) for p in (r["time"] or "00:00").split(":"))
         posted_at = datetime(year, month, day, hour, minute, tzinfo=WIB)
+        description = " ".join(" ".join(r["description"]).split())
+        if r["amount"] is not None and r["amount"] < 0 and not funded_by_gopay:
+            hints.append(PaymentHint(
+                posted_at=format_wib(posted_at), amount=r["amount"], merchant=description,
+                ref="".join(r["id"]) or None,
+            ))
+        if r["amount"] is None or not funded_by_gopay:
+            continue
+
         balance += r["amount"]
         transactions.append(Transaction(
             posted_at=format_wib(posted_at),
             amount=r["amount"],
             balance=balance,
-            description=" ".join(" ".join(r["description"]).split()),
+            description=description,
             ref="".join(r["id"]) or None,
             type="income" if r["amount"] > 0 else "expense",
         ))
 
     excluded = len(parsed) - len(transactions)
-    if not transactions:
+    if not transactions and not hints:
         raise ValueError(
-            f"All {len(parsed)} rows in this GoPay statement were paid from another account, "
-            "which already has them in its own statement, so there is nothing to import"
+            f"Nothing to import: all {len(parsed)} rows in this GoPay statement were paid from "
+            "another account (such as Jago) or are Coin rewards. Those payments are already in "
+            "the other account's own statement, and none used GoPay balance this month"
         )
 
     account_no = None
@@ -217,4 +226,5 @@ def parse_gopay(file_path: str, password: str | None = None) -> StatementOutput:
         closing_balance=balance,
         transactions=transactions,
         excluded_rows=excluded,
+        payment_hints=hints,
     )

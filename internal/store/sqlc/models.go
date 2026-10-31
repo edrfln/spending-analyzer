@@ -73,6 +73,15 @@ type Merchant struct {
 	DefaultPlatformID sql.NullInt64 `json:"default_platform_id"`
 }
 
+type PaymentHint struct {
+	ID          int64  `json:"id"`
+	ImportID    int64  `json:"import_id"`
+	PostedAt    string `json:"posted_at"`
+	AmountMinor int64  `json:"amount_minor"`
+	Merchant    string `json:"merchant"`
+	Ref         string `json:"ref"`
+}
+
 type Platform struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`

@@ -184,7 +184,7 @@ The application is structured around four primary tabs, accessible via the botto
   - Bank Jago: Monthly history PDF
   - SeaBank: Monthly statement PDF
   - Bank Saqu: e-statement PDF (password-protected files ask for the password)
-  - GoPay: "Transaction History" PDF. It has no balances, so it is checked against the statement's income and spending totals instead. Purchases paid from a bank account (Jago, etc.) are already in that bank's statement, so only GoPay-funded rows (GoPay Later, balance) are imported; the rest are counted as "not imported" in the result
+  - GoPay: "Transaction History" PDF. It has no balances, so it is checked against the statement's income and spending totals instead. Payments are imported when GoPay's own money paid them: "Tabungan by Jago" (the GoPay balance), "Simpanan" and GoPay Later. Payments with method "Jago" (Bank Jago) are already in Jago's statement, so they are not imported again; they are counted as "not imported" and their merchant names are kept to categorise the matching Jago debit (same amount, within a day). Import order does not matter: matching runs after every import. Coin rewards are skipped.
   - Files larger than 20 MB are rejected
 - **Integrity Enforcement**: Every imported statement line is validated against `previous_balance + amount == balance`. If tampered or truncated, it is rejected before database insertion.
 - **Tracked Accounts Overview**: Shows which accounts are tracked, untracked, and their latest imported transaction dates.

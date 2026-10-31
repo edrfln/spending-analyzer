@@ -21,11 +21,11 @@ def test_parse_gopay_keeps_only_gopay_funded_rupiah_rows(tmp_path):
     assert res.period_end.startswith("2026-09-30")
     assert res.opening_balance == 0
 
-    # Two rows paid with GoPay Later; the two Jago-funded rows, the Jago-funded transfer in and
-    # the coin reward are left out and counted.
-    assert res.excluded_rows == 4
-    assert len(res.transactions) == 2
-    kept, later = res.transactions
+    # Rows paid with GoPay balance ("Tabungan by Jago"), Coins + Later or Later are kept; the
+    # Bank Jago ("Jago") row and the coin reward are left out and counted.
+    assert res.excluded_rows == 2
+    assert len(res.transactions) == 4
+    _, kept, _, later = res.transactions
     assert kept.posted_at == "2026-09-22T16:26:00+07:00"
     assert kept.amount == -4840000
     assert kept.description == "Warung Contoh, Jalan Contoh, Kota Contoh"
@@ -34,9 +34,29 @@ def test_parse_gopay_keeps_only_gopay_funded_rupiah_rows(tmp_path):
     assert later.amount == -3510000
     assert later.description == "Kedai Contoh"
 
-    assert kept.balance == -4840000
-    assert later.balance == -8350000
+    assert later.balance == -1150000 - 4840000 + 800000 - 3510000
     assert res.closing_balance == later.balance
+
+
+def test_gopay_returns_bank_funded_payments_as_hints(tmp_path):
+    pdf = tmp_path / "gopay.pdf"
+    write_gopay_pdf(pdf)
+
+    # Only the Bank Jago payment: GoPay balance, Later and the coin reward are not hints.
+    (hint,) = parse_gopay(str(pdf)).payment_hints
+    assert hint.merchant == "GoTagihan"
+    assert hint.amount == -5000000
+    assert hint.posted_at == "2026-09-29T14:55:00+07:00"
+    assert hint.ref == "0420260929AAAA1111x1ID"
+
+
+def test_gopay_with_only_bank_funded_payments_still_returns_hints(tmp_path):
+    pdf = tmp_path / "gopay_all_jago.pdf"
+    jago_only = [r for r in ROWS if r[4][0] == "Jago"]
+    write_gopay_pdf(pdf, rows=jago_only, totals="0 0 Rp0 Rp50.000")
+    res = parse_gopay(str(pdf))
+    assert res.transactions == []
+    assert len(res.payment_hints) == 1
 
 
 def test_gopay_totals_mismatch_fails_check(tmp_path):
@@ -57,14 +77,14 @@ def test_gopay_spending_may_be_net_of_coins_used(tmp_path):
     for spend in ("Rp144.900", "Rp145.000"):
         pdf = tmp_path / f"gopay_{spend}.pdf"
         write_gopay_pdf(pdf, totals=f"22 100 Rp8.000 {spend}")
-        assert len(parse_gopay(str(pdf)).transactions) == 2
+        assert len(parse_gopay(str(pdf)).transactions) == 4
 
 
 def test_gopay_with_nothing_to_import_is_rejected(tmp_path):
     pdf = tmp_path / "gopay_all_jago.pdf"
-    jago_only = [r for r in ROWS if "Jago" in r[4][0] and r[5].startswith("-")]
-    write_gopay_pdf(pdf, rows=jago_only, totals="0 0 Rp0 Rp61.500")
-    with pytest.raises(ValueError, match="nothing to import"):
+    coin_only = [r for r in ROWS if r[4] == ["GoPay Coins"]]
+    write_gopay_pdf(pdf, rows=coin_only, totals="22 0 Rp0 Rp0")
+    with pytest.raises(ValueError, match="Nothing to import"):
         parse_gopay(str(pdf))
 
 

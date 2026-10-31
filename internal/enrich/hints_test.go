@@ -1,0 +1,121 @@
+package enrich
+
+import (
+	"context"
+	"testing"
+
+	"github.com/edrfln/spending-analyzer/internal/categorize"
+	"github.com/edrfln/spending-analyzer/internal/store/sqlc"
+)
+
+func TestMatchPaymentHints(t *testing.T) {
+	accounts := map[int64]sqlc.Account{
+		1: {ID: 1, Provider: "jago"},
+		2: {ID: 2, Provider: "gopay"},
+	}
+	debit := func(id, acc int64, at string, amt int64) sqlc.Transaction {
+		return sqlc.Transaction{ID: id, AccountID: acc, PostedAt: at, AmountMinor: amt}
+	}
+	hint := func(at string, amt int64, merchant, ref string) sqlc.PaymentHint {
+		return sqlc.PaymentHint{PostedAt: at, AmountMinor: amt, Merchant: merchant, Ref: ref}
+	}
+
+	t.Run("pairs equal amounts by nearest time, one hint per debit", func(t *testing.T) {
+		txns := []sqlc.Transaction{
+			debit(1, 1, "2026-09-10T08:00:00+07:00", -1150000),
+			debit(2, 1, "2026-09-10T18:00:00+07:00", -1150000),
+		}
+		hints := []sqlc.PaymentHint{
+			hint("2026-09-10T18:01:00+07:00", -1150000, "Kopi Contoh", "b"),
+			hint("2026-09-10T08:02:00+07:00", -1150000, "Warung Contoh", "a"),
+		}
+		got := MatchPaymentHints(txns, hints, accounts, nil)
+		if got[1] != "Warung Contoh" || got[2] != "Kopi Contoh" {
+			t.Fatalf("got %v", got)
+		}
+	})
+
+	t.Run("overlapping statements count a payment once", func(t *testing.T) {
+		txns := []sqlc.Transaction{
+			debit(1, 1, "2026-09-10T08:00:00+07:00", -500000),
+			debit(2, 1, "2026-09-10T08:05:00+07:00", -500000),
+		}
+		hints := []sqlc.PaymentHint{
+			hint("2026-09-10T08:01:00+07:00", -500000, "Toko Contoh", "same"),
+			hint("2026-09-10T08:01:00+07:00", -500000, "Toko Contoh", "same"),
+		}
+		got := MatchPaymentHints(txns, hints, accounts, nil)
+		if len(got) != 1 {
+			t.Fatalf("one payment must label one debit, got %v", got)
+		}
+	})
+
+	t.Run("ignores other amounts, far times, gopay debits, manual and credits", func(t *testing.T) {
+		txns := []sqlc.Transaction{
+			debit(1, 1, "2026-09-10T08:00:00+07:00", -600000), // other amount
+			debit(2, 1, "2026-09-12T08:00:00+07:00", -500000), // two days apart
+			debit(3, 2, "2026-09-10T08:00:00+07:00", -500000), // inside GoPay
+			debit(4, 1, "2026-09-10T08:00:00+07:00", -500000), // settled by hand
+			debit(5, 1, "2026-09-10T08:00:00+07:00", 500000),  // credit
+		}
+		hints := []sqlc.PaymentHint{hint("2026-09-10T08:01:00+07:00", -500000, "Toko Contoh", "x")}
+		got := MatchPaymentHints(txns, hints, accounts, map[int64]bool{4: true})
+		if len(got) != 0 {
+			t.Fatalf("got %v", got)
+		}
+	})
+}
+
+// A bank debit that only says "GoPay" takes its category from the merchant the GoPay
+// statement names for the same payment.
+func TestPipeline_PaymentHintCategorisesBankDebit(t *testing.T) {
+	ctx := context.Background()
+	st := setupTestStore(t)
+	q := st.Queries()
+
+	imp, err := q.CreateImport(ctx, sqlc.CreateImportParams{AccountID: 1, FileHash: "payment-hint-test"})
+	if err != nil {
+		t.Fatalf("creating import: %v", err)
+	}
+	for i, amt := range []int64{-4500000, -7700000} {
+		if _, err := q.InsertTransaction(ctx, sqlc.InsertTransactionParams{
+			AccountID:      1,
+			ImportID:       imp.ID,
+			PostedAt:       "2026-09-10T10:00:00+07:00",
+			AmountMinor:    amt,
+			RawDescription: "Pembayaran GoPay | 0100000000a0aaa0000" + string(rune('1'+i)),
+			RowHash:        "payment-hint-" + string(rune('1'+i)),
+		}); err != nil {
+			t.Fatalf("inserting transaction: %v", err)
+		}
+	}
+	if err := q.InsertPaymentHint(ctx, sqlc.InsertPaymentHintParams{
+		ImportID: imp.ID, PostedAt: "2026-09-10T10:01:00+07:00", AmountMinor: -4500000, Merchant: "Apotek Contoh Sehat", Ref: "r1",
+	}); err != nil {
+		t.Fatalf("inserting hint: %v", err)
+	}
+
+	if err := NewPipeline(st, categorize.NewCategorizer(st), nil).RecomputeAll(ctx); err != nil {
+		t.Fatalf("RecomputeAll: %v", err)
+	}
+
+	cats := map[int64]string{}
+	list, _ := q.ListCategories(ctx)
+	for _, c := range list {
+		cats[c.ID] = c.Name
+	}
+	txns, _ := q.ListAllTransactions(ctx)
+	for _, tx := range txns {
+		e, err := q.GetEnrichmentByTransactionID(ctx, tx.ID)
+		if err != nil {
+			t.Fatalf("enrichment: %v", err)
+		}
+		want := "Uncategorized"
+		if tx.AmountMinor == -4500000 {
+			want = "Health"
+		}
+		if got := cats[e.CategoryID.Int64]; got != want {
+			t.Errorf("amount %d: category = %q, want %q", tx.AmountMinor, got, want)
+		}
+	}
+}

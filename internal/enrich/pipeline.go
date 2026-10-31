@@ -100,6 +100,17 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 		return nil
 	}
 
+	// Merchants of bank-funded e-wallet payments, to categorise the bank's bare debit.
+	paymentHints, err := p.store.Queries().ListPaymentHints(ctx)
+	if err != nil {
+		return fmt.Errorf("listing payment hints: %w", err)
+	}
+	manualTxn := make(map[int64]bool, len(manualEnrichments))
+	for id := range manualEnrichments {
+		manualTxn[id] = true
+	}
+	hintMerchant := MatchPaymentHints(transactions, paymentHints, accountMap, manualTxn)
+
 	// 4. Step 1: Self-transfer detection for candidate matching
 	outInfoMap := make(map[int64]SelfTransferInfo)
 	inInfoMap := make(map[int64]SelfTransferInfo)
@@ -268,7 +279,11 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 		plan.kind = "spend"
 
 		// Rule-based categorization
-		matchRes := p.categorizer.Match(ctx, txn.RawDescription, txn.CounterpartyName, rules, catMapByName, platMapByName)
+		desc := txn.RawDescription
+		if merchant := hintMerchant[txn.ID]; merchant != "" {
+			desc += " " + merchant
+		}
+		matchRes := p.categorizer.Match(ctx, desc, txn.CounterpartyName, rules, catMapByName, platMapByName)
 		if matchRes.KindOverride != "" {
 			plan.kind = matchRes.KindOverride
 		}

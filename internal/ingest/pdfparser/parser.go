@@ -28,6 +28,12 @@ type rawOutput struct {
 	OpeningBalance int64  `json:"opening_balance"`
 	ClosingBalance int64  `json:"closing_balance"`
 	ExcludedRows   int    `json:"excluded_rows"`
+	PaymentHints   []struct {
+		PostedAt string  `json:"posted_at"`
+		Amount   int64   `json:"amount"`
+		Merchant string  `json:"merchant"`
+		Ref      *string `json:"ref"`
+	} `json:"payment_hints"`
 	Transactions   []struct {
 		PostedAt            string  `json:"posted_at"`
 		Amount              int64   `json:"amount"`
@@ -158,6 +164,19 @@ func ParseWithPassword(ctx context.Context, parsersDir, filePath, bank, password
 		})
 	}
 
+	var hints []domain.ParsedPaymentHint
+	for i, h := range raw.PaymentHints {
+		postedAt, err := time.Parse(time.RFC3339, h.PostedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parsing payment hint date %q at hint %d: %w", h.PostedAt, i+1, err)
+		}
+		hint := domain.ParsedPaymentHint{PostedAt: postedAt, AmountMinor: h.Amount, Merchant: h.Merchant}
+		if h.Ref != nil {
+			hint.Ref = *h.Ref
+		}
+		hints = append(hints, hint)
+	}
+
 	return &domain.ParsedStatement{
 		AccountProvider: raw.Account.Provider,
 		AccountNo:       acctNo,
@@ -170,5 +189,6 @@ func ParseWithPassword(ctx context.Context, parsersDir, filePath, bank, password
 		TotalExpense:    totalExpense,
 		ExcludedRows:    raw.ExcludedRows,
 		Transactions:    txns,
+		PaymentHints:    hints,
 	}, nil
 }
