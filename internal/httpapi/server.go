@@ -1048,7 +1048,8 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 	if existing.Kind != "" {
 		kind = existing.Kind
 	}
-	if req.Kind != nil && strings.TrimSpace(*req.Kind) != "" {
+	kindRequested := req.Kind != nil && strings.TrimSpace(*req.Kind) != ""
+	if kindRequested {
 		kind = strings.TrimSpace(*req.Kind)
 		if !validKinds[kind] {
 			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("invalid kind %q; must be one of %s", kind, validKindList))
@@ -1122,12 +1123,17 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
-	// Save rule if requested
-	saveRule := req.SaveRule != nil && *req.SaveRule && catID.Valid
+	// Save rule if requested. A rule can carry a kind (set aside / count as spending) with or
+	// without a category.
+	saveRule := req.SaveRule != nil && *req.SaveRule && (catID.Valid || kindRequested)
 	if saveRule {
 		pattern := rulePatternFor(txn.CounterpartyName, txn.RawDescription)
 		if pattern != "" {
-			if err := s.saveRuleFromTransaction(ctx, pattern, catID, platID, merchID); err != nil {
+			var kindOverride sql.NullString
+			if kindRequested {
+				kindOverride = sql.NullString{String: kind, Valid: true}
+			}
+			if err := s.saveRuleFromTransaction(ctx, pattern, catID, platID, merchID, kindOverride); err != nil {
 				s.logger.Error("failed to save rule from transaction", slog.String("error", err.Error()))
 				writeError(w, http.StatusInternalServerError, "internal_error", "failed to save rule")
 				return
@@ -1173,25 +1179,37 @@ func (s *Server) PatchApiTransactionsId(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, mapGetTransactionWithEnrichment(updatedRow))
 }
 
+// Rules saved from a transaction rank above the built-in ones; a rule that overrides the kind
+// ranks above the built-in set-aside rules (up to 160) so it can undo them.
+const (
+	savedRulePriority     = 100
+	savedKindRulePriority = 200
+)
+
 // saveRuleFromTransaction creates a rule for pattern unless an identical one exists.
-func (s *Server) saveRuleFromTransaction(ctx context.Context, pattern string, catID, platID, merchID sql.NullInt64) error {
+func (s *Server) saveRuleFromTransaction(ctx context.Context, pattern string, catID, platID, merchID sql.NullInt64, kindOverride sql.NullString) error {
 	rules, err := s.store.Queries().ListCategoryRules(ctx)
 	if err != nil {
 		return fmt.Errorf("listing rules: %w", err)
 	}
 	for _, r := range rules {
 		if strings.EqualFold(r.Pattern, pattern) && r.MatchField == "raw_description" &&
-			r.CategoryID == catID && r.PlatformID == platID && r.MerchantID == merchID && !r.KindOverride.Valid {
+			r.CategoryID == catID && r.PlatformID == platID && r.MerchantID == merchID && r.KindOverride == kindOverride {
 			return nil
 		}
 	}
+	priority := int64(savedRulePriority)
+	if kindOverride.Valid {
+		priority = savedKindRulePriority
+	}
 	_, err = s.store.Queries().CreateCategoryRule(ctx, sqlc.CreateCategoryRuleParams{
-		Priority:   100,
-		MatchField: "raw_description",
-		Pattern:    pattern,
-		CategoryID: catID,
-		PlatformID: platID,
-		MerchantID: merchID,
+		Priority:     priority,
+		MatchField:   "raw_description",
+		Pattern:      pattern,
+		CategoryID:   catID,
+		PlatformID:   platID,
+		MerchantID:   merchID,
+		KindOverride: kindOverride,
 	})
 	if err != nil {
 		return fmt.Errorf("creating rule: %w", err)

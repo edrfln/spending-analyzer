@@ -174,6 +174,7 @@ The application is structured around four primary tabs, accessible via the botto
 - **Edit & Categorize**: Tap any transaction to open the details drawer:
   - Change category with visual color dots.
   - Check *"Use this for matching transactions"* to save a categorization rule and update all past matching transactions.
+  - Flip an outgoing payment between *"Count as spending"* and set aside. Top-ups to wallets without e-statements (OVO, DANA) are set aside by default; turn on *Count as spending* and pick a category to count them, with *"Use this for matching transactions"* to apply it to every top-up that mentions the same wallet.
   - Mark transaction as *"One-off"* (e.g. flights) to isolate irregular large payments from recurring breakdown totals.
 
 ### 3. Imports Tab (`/imports`)
