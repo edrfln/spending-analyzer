@@ -92,6 +92,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [chosenCatId, setChosenCatId] = useState<number | null>(null);
   const [chosenOneOff, setChosenOneOff] = useState<boolean>(false);
   const [saveAsRule, setSaveAsRule] = useState<boolean>(true);
+  // Whether an outgoing payment counts as spending or is set aside (moved to an account or
+  // wallet the app can't see, e.g. an OVO top-up).
+  const [chosenKind, setChosenKind] = useState<'spend' | 'untracked_transfer'>('spend');
   const [saving, setSaving] = useState<boolean>(false);
 
   // Uncategorized spending across all statements, shown on the Needs review chip
@@ -230,20 +233,29 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     const existingCat = categories.find((c) => c.name === t.enrichment?.category_name);
     setChosenCatId(existingCat ? existingCat.id : null);
     setChosenOneOff(!!t.enrichment?.is_one_off);
+    setChosenKind(t.enrichment?.kind === 'untracked_transfer' ? 'untracked_transfer' : 'spend');
     // Off by default: a rule changes past and future transactions, so it is opt-in.
     setSaveAsRule(false);
   };
 
   const handleSaveTransaction = async () => {
     if (!activeTx) return;
+    const originalKind = activeTx.enrichment?.kind || 'spend';
+    const kindChanged =
+      activeTx.amount_minor < 0 &&
+      (originalKind === 'spend' || originalKind === 'untracked_transfer') &&
+      chosenKind !== originalKind;
+    const setAside = kindChanged && chosenKind === 'untracked_transfer';
     setSaving(true);
     try {
       const res = await apiClient.PATCH('/api/transactions/{id}', {
         params: { path: { id: activeTx.id } },
         body: {
-          category_id: chosenCatId,
+          // A set-aside payment has no category; leave whatever it had alone.
+          ...(setAside ? {} : { category_id: chosenCatId }),
           is_one_off: chosenOneOff,
           save_rule: saveAsRule,
+          ...(kindChanged ? { kind: chosenKind } : {}),
         },
       });
       if (res.error) {
@@ -255,8 +267,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       await Promise.all([loadTransactions(), refreshReviewCount()]);
 
       const catName = categories.find((c) => c.id === chosenCatId)?.name || 'Category';
-      if (saveAsRule) {
-        const pattern = activeTx.rule_pattern ? `“${activeTx.rule_pattern}”` : 'matching';
+      const pattern = activeTx.rule_pattern ? `“${activeTx.rule_pattern}”` : 'matching';
+      if (saveAsRule && kindChanged) {
+        showToast(
+          setAside
+            ? `Rule saved. Transactions containing ${pattern} are set aside.`
+            : `Rule saved. Transactions containing ${pattern} now count as spending.`
+        );
+      } else if (saveAsRule) {
         showToast(`Rule saved. Transactions containing ${pattern} moved to ${catName}.`);
       } else {
         showToast('Transaction updated.');
@@ -573,6 +591,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       >
         {activeTx && (() => {
           const bank = getBankInfo(activeTx.account_name);
+          const originalKind = activeTx.enrichment?.kind || 'spend';
+          // Outgoing payments that count as spending or are set aside can be flipped.
+          const canToggleKind =
+            activeTx.amount_minor < 0 && (originalKind === 'spend' || originalKind === 'untracked_transfer');
+          const effectiveKind = canToggleKind ? chosenKind : originalKind;
+          const kindChanged = canToggleKind && chosenKind !== originalKind;
           return (
             <div>
               {/* Big Amount */}
@@ -629,18 +653,63 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 )}
               </dl>
 
-              {activeTx.enrichment?.kind && activeTx.enrichment.kind !== 'spend' ? (
+              {canToggleKind && (
+                <div className="mt-4">
+                  <ToggleRow
+                    checked={chosenKind === 'spend'}
+                    onChange={(on) => setChosenKind(on ? 'spend' : 'untracked_transfer')}
+                    title="Count as spending"
+                    description={
+                      chosenKind === 'spend'
+                        ? 'Counted in your spending totals.'
+                        : "Set aside: not counted. Use this for money moved to a wallet or account you don't import."
+                    }
+                  />
+                </div>
+              )}
+
+              {effectiveKind !== 'spend' ? (
+                <>
                 <p className="text-ink-2 text-sm mt-4">
-                  {activeTx.enrichment.kind === 'internal_transfer'
+                  {kindChanged
+                    ? "This will be set aside instead of counted as spending."
+                    : originalKind === 'internal_transfer'
                     ? "This moved money between your own accounts, so it isn't counted as spending."
-                    : activeTx.enrichment.kind === 'untracked_transfer'
+                    : originalKind === 'untracked_transfer'
                     ? "This moved your money to an account, e-wallet or currency you don't track, so it's set aside instead of counted as spending."
-                    : activeTx.enrichment.kind === 'income'
+                    : originalKind === 'income'
                     ? "Money in isn't counted as spending."
-                    : activeTx.enrichment.kind === 'refund'
+                    : originalKind === 'refund'
                     ? "A refund or released card hold gives money back, so it isn't counted as income."
                     : "This isn't counted as spending."}
                 </p>
+                {kindChanged && (
+                  <div className="mt-4">
+                    <ToggleRow
+                      checked={saveAsRule}
+                      onChange={setSaveAsRule}
+                      title="Use this for matching transactions"
+                      description={
+                        saveAsRule
+                          ? activeTx.rule_pattern
+                            ? <>Every transaction containing “<strong className="text-ink">{activeTx.rule_pattern}</strong>” is set aside, past and future.</>
+                            : 'Saves a rule that sets matching transactions aside, past and future.'
+                          : 'Off: only this transaction changes.'
+                      }
+                    />
+                    <div className="mt-6 pt-2 sticky bottom-0 bg-sheet pb-[calc(4px+var(--safe-b))]">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={handleSaveTransaction}
+                        className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+                      >
+                        {saving ? 'Saving...' : saveAsRule ? 'Save and apply to matching' : 'Save'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                </>
               ) : (
                 <div>
                   {/* Category Selection Grid */}
@@ -689,7 +758,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           activeTx.rule_pattern ? (
                             <>
                               Every transaction containing “<strong className="text-ink">{activeTx.rule_pattern}</strong>”
-                              moves to this category, past and future.
+                              {kindChanged ? ' counts as spending in this category' : ' moves to this category'}, past and future.
                             </>
                           ) : (
                             'Saves a rule that updates past and future transactions.'
