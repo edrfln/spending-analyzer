@@ -263,7 +263,17 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 		offset = *params.Offset
 	}
 
-	imports, err := s.store.Queries().ListImports(ctx)
+	total, err := s.store.Queries().CountImports(ctx)
+	if err != nil {
+		s.logger.Error("failed to count imports", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list imports")
+		return
+	}
+
+	paged, err := s.store.Queries().ListImportsPage(ctx, sqlc.ListImportsPageParams{
+		Limit:  int64(limit),
+		Offset: int64(offset),
+	})
 	if err != nil {
 		s.logger.Error("failed to query imports", slog.String("error", err.Error()))
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list imports")
@@ -291,17 +301,6 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 	for _, rc := range rowCounts {
 		rowCountByImport[rc.ImportID] = int(rc.RowCount)
 	}
-
-	total := len(imports)
-	if offset >= total {
-		writeJSON(w, http.StatusOK, []gen.ImportHistoryItem{})
-		return
-	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
-	paged := imports[offset:end]
 
 	items := make([]gen.ImportHistoryItem, 0, len(paged))
 	for _, imp := range paged {
@@ -333,7 +332,7 @@ func (s *Server) GetApiImports(w http.ResponseWriter, r *http.Request, params ge
 		items = append(items, item)
 	}
 
-	writeJSON(w, http.StatusOK, items)
+	writeJSON(w, http.StatusOK, gen.ImportListResponse{Items: items, Total: int(total)})
 }
 
 // DeleteApiImports deletes all imported statements and their associated transactions.

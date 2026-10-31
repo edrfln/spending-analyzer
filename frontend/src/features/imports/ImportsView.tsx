@@ -5,12 +5,50 @@ import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
 import { fmtLong, fmtPeriod, haptic } from '../../lib/format';
 
+const IMPORTS_PAGE_SIZE = 50;
+const MAX_BATCH_FILES = 100;
+
+// What one upload to POST /api/imports turned out to be.
+type UploadOutcome =
+  | { kind: 'imported'; rows: number; period: string; account: string }
+  | { kind: 'duplicate'; period: string }
+  | { kind: 'needs_password'; message: string | null }
+  | { kind: 'failed'; message: string; network?: boolean };
+
+type BatchStatus = 'queued' | 'uploading' | 'imported' | 'duplicate' | 'locked' | 'failed';
+
+interface BatchItem {
+  file: File;
+  status: BatchStatus;
+  detail?: string;
+}
+
+const BATCH_STATUS_LABEL: Record<BatchStatus, string> = {
+  queued: 'Waiting',
+  uploading: 'Importing...',
+  imported: 'Imported',
+  duplicate: 'Already imported',
+  locked: 'Locked',
+  failed: 'Failed',
+};
+
+const BATCH_STATUS_CLASS: Record<BatchStatus, string> = {
+  queued: 'text-ink-2',
+  uploading: 'text-ink',
+  imported: 'text-pos',
+  duplicate: 'text-ink-2',
+  locked: 'text-neg',
+  failed: 'text-neg',
+};
+
 export const ImportsView: React.FC = () => {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [accounts, setAccounts] = useState<any[]>([]);
   const [importHistory, setImportHistory] = useState<any[]>([]);
+  const [importTotal, setImportTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
 
   // Delete state
@@ -22,6 +60,14 @@ export const ImportsView: React.FC = () => {
   const [lockedFile, setLockedFile] = useState<File | null>(null);
   const [statementPassword, setStatementPassword] = useState<string>('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Bulk import: one row per selected file. The password that last opened a locked statement
+  // is kept in a ref only while the batch sheet is open and is never stored.
+  const [batch, setBatch] = useState<BatchItem[] | null>(null);
+  const [batchRunning, setBatchRunning] = useState<boolean>(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  const [batchPasswordInput, setBatchPasswordInput] = useState<string>('');
+  const batchPassword = useRef<string>('');
 
   // Account number editor
   const [editAccount, setEditAccount] = useState<any | null>(null);
@@ -65,29 +111,78 @@ export const ImportsView: React.FC = () => {
     try {
       const [acctRes, impRes] = await Promise.all([
         apiClient.GET('/api/accounts'),
-        apiClient.GET('/api/imports'),
+        apiClient.GET('/api/imports', { params: { query: { limit: IMPORTS_PAGE_SIZE, offset: 0 } } }),
       ]);
 
       if (Array.isArray(acctRes.data)) {
         setAccounts(acctRes.data);
       }
-      if (Array.isArray(impRes.data)) {
-        setImportHistory(impRes.data);
+      if (impRes.data) {
+        setImportHistory(impRes.data.items);
+        setImportTotal(impRes.data.total);
       }
     } catch (err) {
       console.error('Failed to load accounts or imports', err);
     }
   };
 
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const res = await apiClient.GET('/api/imports', {
+        params: { query: { limit: IMPORTS_PAGE_SIZE, offset: importHistory.length } },
+      });
+      if (res.data) {
+        const next = res.data.items;
+        // A page can overlap what is loaded if imports changed meanwhile; keep each id once.
+        setImportHistory((prev) => {
+          const seen = new Set(prev.map((h) => h.id));
+          return [...prev, ...next.filter((h) => !seen.has(h.id))];
+        });
+        setImportTotal(res.data.total);
+      }
+    } catch (err: any) {
+      console.error('Failed to load more imports', err);
+      showToast(`Couldn't load more: ${err.message || 'Network error'}`);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // Group loaded imports under the year their statement period ends, newest year first.
+  const importYearGroups = (() => {
+    const byYear = new Map<string, any[]>();
+    for (const h of importHistory) {
+      const year = (h.period_end || h.imported_at || '').slice(0, 4) || 'Other';
+      if (!byYear.has(year)) byYear.set(year, []);
+      byYear.get(year)!.push(h);
+    }
+    return [...byYear.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([year, items]) => ({
+        year,
+        items: [...items].sort((x, y) => (y.period_end || '').localeCompare(x.period_end || '')),
+      }));
+  })();
+
   useEffect(() => {
     loadData();
   }, []);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     haptic();
-    await uploadStatement(file);
+    if (files.length === 1) {
+      await uploadStatement(files[0]);
+      return;
+    }
+    if (files.length > MAX_BATCH_FILES) {
+      showToast(`Select up to ${MAX_BATCH_FILES} statements at a time.`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    await startBatch(files);
   };
 
   const handlePasswordSubmit = async () => {
@@ -96,11 +191,9 @@ export const ImportsView: React.FC = () => {
     await uploadStatement(lockedFile, statementPassword);
   };
 
-  // Uploads a statement; a password-protected PDF opens the password sheet and is retried
-  // from there. The password lives only in this sheet's state and is sent once.
-  const uploadStatement = async (file: File, password?: string) => {
-    setUploading(true);
-
+  // Sends one statement and classifies the response without touching any UI state, so the
+  // single-file and bulk flows share it.
+  const postStatement = async (file: File, password?: string): Promise<UploadOutcome> => {
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -116,47 +209,154 @@ export const ImportsView: React.FC = () => {
       const data = await res.json();
 
       if (res.status === 422 && data?.error === 'password_required') {
+        return {
+          kind: 'needs_password',
+          message: password ? data.message || 'That password did not open the statement.' : null,
+        };
+      }
+      if (!res.ok) {
+        return { kind: 'failed', message: data?.message || data?.error || 'Import failed.' };
+      }
+
+      const period = fmtPeriod(data.period_start, data.period_end);
+      // 200 = this exact file was imported before (201 = newly imported).
+      if (res.status === 200 || data.duplicate) {
+        return { kind: 'duplicate', period };
+      }
+      return {
+        kind: 'imported',
+        rows: data.total_rows ?? data.rows_inserted ?? 0,
+        period,
+        account: data.account_name || data.provider || file.name,
+      };
+    } catch (err: any) {
+      console.error('File upload failed', err);
+      return { kind: 'failed', message: err.message || 'Network error', network: true };
+    }
+  };
+
+  // Uploads a single statement; a password-protected PDF opens the password sheet and is retried
+  // from there. The password lives only in this sheet's state and is sent once.
+  const uploadStatement = async (file: File, password?: string) => {
+    setUploading(true);
+
+    try {
+      const out = await postStatement(file, password);
+
+      if (out.kind === 'needs_password') {
         setLockedFile(file);
         setStatementPassword('');
-        setPasswordError(password ? data.message || 'That password did not open the statement.' : null);
+        setPasswordError(out.message);
         return;
       }
       setLockedFile(null);
       setStatementPassword('');
       setPasswordError(null);
 
-      if (!res.ok) {
-        const errMsg = data?.message || data?.error || 'Import failed.';
-        showToast(`Import failed: ${errMsg}`);
-      } else if (res.status === 200 || data.duplicate) {
-        // 200 = this exact file was imported before (201 = newly imported).
-        const period = fmtPeriod(data.period_start, data.period_end);
+      if (out.kind === 'failed') {
+        showToast(out.network ? `Upload error: ${out.message}` : `Import failed: ${out.message}`);
+      } else if (out.kind === 'duplicate') {
         showToast(
-          period
-            ? `${file.name} (${period}) was already imported. Nothing changed.`
+          out.period
+            ? `${file.name} (${out.period}) was already imported. Nothing changed.`
             : `${file.name} was already imported. Nothing changed.`
         );
       } else {
-        const rows = data.total_rows ?? data.rows_inserted ?? 0;
-        const period = fmtPeriod(data.period_start, data.period_end);
-        const account = data.account_name || data.provider || file.name;
         showToast(
-          period
-            ? `Imported ${rows} rows from ${account}, ${period}. Balance check passed.`
-            : `Imported ${rows} rows from ${file.name}. Balance check passed.`
+          out.period
+            ? `Imported ${out.rows} rows from ${out.account}, ${out.period}. Balance check passed.`
+            : `Imported ${out.rows} rows from ${file.name}. Balance check passed.`
         );
       }
 
-      await loadData();
-    } catch (err: any) {
-      console.error('File upload failed', err);
-      showToast(`Upload error: ${err.message || 'Network error'}`);
+      if (out.kind !== 'failed' || !out.network) {
+        await loadData();
+      }
     } finally {
       setUploading(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
     }
+  };
+
+  const updateBatchItem = (index: number, patch: Partial<BatchItem>) => {
+    setBatch((prev) => (prev ? prev.map((it, i) => (i === index ? { ...it, ...patch } : it)) : prev));
+  };
+
+  // Uploads the statements at `indices` one at a time in selection order, so one slow or
+  // failing file never blocks the rest and the database sees one write at a time. A statement
+  // the bank locked is retried with the password that last opened one in this batch; if there is
+  // none (or it is wrong) the file stays "Locked" for the password form. `password` is a
+  // password the user just typed for files already known to be locked.
+  const runBatch = async (files: File[], indices: number[], password?: string) => {
+    setBatchRunning(true);
+    setUploading(true);
+    setBatchProgress({ done: 0, total: indices.length });
+    try {
+      for (const [position, index] of indices.entries()) {
+        const file = files[index];
+        updateBatchItem(index, { status: 'uploading', detail: undefined });
+
+        const remembered = password || batchPassword.current || undefined;
+        let out = password ? await postStatement(file, password) : await postStatement(file);
+        let usedPassword = password;
+        if (out.kind === 'needs_password' && !password && remembered) {
+          out = await postStatement(file, remembered);
+          usedPassword = remembered;
+        }
+
+        if (out.kind === 'needs_password') {
+          updateBatchItem(index, {
+            status: 'locked',
+            detail: out.message ?? 'Needs the statement password.',
+          });
+        } else if (out.kind === 'failed') {
+          updateBatchItem(index, { status: 'failed', detail: out.message });
+        } else if (out.kind === 'duplicate') {
+          if (usedPassword) batchPassword.current = usedPassword;
+          updateBatchItem(index, { status: 'duplicate', detail: out.period || undefined });
+        } else {
+          if (usedPassword) batchPassword.current = usedPassword;
+          updateBatchItem(index, {
+            status: 'imported',
+            detail: [out.period, `${out.rows} rows`].filter(Boolean).join(' · '),
+          });
+        }
+        setBatchProgress({ done: position + 1, total: indices.length });
+      }
+      await loadData();
+    } finally {
+      setBatchRunning(false);
+      setUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const startBatch = async (files: File[]) => {
+    batchPassword.current = '';
+    setBatchPasswordInput('');
+    setBatch(files.map((file) => ({ file, status: 'queued' as BatchStatus })));
+    await runBatch(files, files.map((_, i) => i));
+  };
+
+  const handleBatchUnlock = async () => {
+    if (!batch || !batchPasswordInput) return;
+    haptic();
+    const files = batch.map((it) => it.file);
+    const lockedIndices = batch.flatMap((it, i) => (it.status === 'locked' ? [i] : []));
+    const typed = batchPasswordInput;
+    setBatchPasswordInput('');
+    await runBatch(files, lockedIndices, typed);
+  };
+
+  const closeBatch = () => {
+    if (batchRunning) return;
+    batchPassword.current = '';
+    setBatchPasswordInput('');
+    setBatch(null);
   };
 
   const handleDeleteSingle = async () => {
@@ -221,19 +421,20 @@ export const ImportsView: React.FC = () => {
           }`}
         >
           <Upload className="w-5 h-5 stroke-[2.2]" />
-          <span>{uploading ? 'Ingesting statement...' : 'Add a statement'}</span>
+          <span>{uploading ? (batchRunning ? 'Importing statements...' : 'Ingesting statement...') : 'Add statements'}</span>
         </label>
         <input
           ref={fileInputRef}
           id="file-upload"
           type="file"
           accept=".csv,.pdf,text/csv,application/pdf"
+          multiple
           disabled={uploading}
           onChange={handleFileChange}
           className="sr-only"
         />
         <p className="text-center text-ink-2 text-sm mt-2 mb-6">
-          Blu CSV, or a Jago, SeaBank or Bank Saqu PDF. Opens Files on mobile.
+          Blu CSV, or a Jago, SeaBank or Bank Saqu PDF. Select several files to import them in one go.
         </p>
       </div>
 
@@ -276,53 +477,80 @@ export const ImportsView: React.FC = () => {
         })}
       </ul>
 
-      {/* Recent Imports */}
-      <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">Recent imports</h2>
-      <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
-        {importHistory.length === 0 ? (
+      {/* Import history */}
+      <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">
+        Imports{importTotal > 0 ? ` · ${importTotal}` : ''}
+      </h2>
+      {importHistory.length === 0 ? (
+        <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
           <li className="p-6 text-center text-sm text-ink-2">No statements imported yet.</li>
-        ) : (
-          importHistory.map((h) => (
-            <li
-              key={h.id}
-              className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
-            >
-              <div className="min-w-0 flex-1 pr-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-ink truncate text-sm">
-                    {h.account_name || h.provider || `Account ${h.account_id}`}
-                  </span>
-                  <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
-                    Passed
-                  </span>
-                </div>
-                {h.period_start && h.period_end && (
-                  <div className="text-sm text-ink mt-0.5">{fmtPeriod(h.period_start, h.period_end)}</div>
-                )}
-                <div className="text-[13px] text-ink-2 mt-0.5">
-                  Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
-                </div>
-              </div>
+        </ul>
+      ) : (
+        importYearGroups.map((group) => (
+          <div key={group.year} className="mb-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-2 px-4 mb-1.5">
+              {group.year}
+            </h3>
+            <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
+              {group.items.map((h) => (
+                <li
+                  key={h.id}
+                  className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
+                >
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-ink truncate text-sm">
+                        {h.account_name || h.provider || `Account ${h.account_id}`}
+                      </span>
+                      <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
+                        Passed
+                      </span>
+                    </div>
+                    {h.period_start && h.period_end && (
+                      <div className="text-sm text-ink mt-0.5">{fmtPeriod(h.period_start, h.period_end)}</div>
+                    )}
+                    <div className="text-[13px] text-ink-2 mt-0.5">
+                      Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
+                    </div>
+                  </div>
 
-              {/* Delete single button */}
-              <button
-                type="button"
-                onClick={() => {
-                  haptic();
-                  setDeleteTarget(h);
-                }}
-                className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
-                aria-label={`Delete statement for ${h.account_name || h.provider || 'account'}`}
-              >
-                <Trash2 className="w-4 h-4 stroke-[2]" />
-              </button>
-            </li>
-          ))
-        )}
-      </ul>
+                  {/* Delete single button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic();
+                      setDeleteTarget(h);
+                    }}
+                    className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
+                    aria-label={`Delete statement for ${h.account_name || h.provider || 'account'}`}
+                  >
+                    <Trash2 className="w-4 h-4 stroke-[2]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+
+      {importHistory.length < importTotal && (
+        <div className="px-4 mt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => {
+              haptic();
+              loadMore();
+            }}
+            className="w-full min-h-[48px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press active:bg-press transition-colors disabled:opacity-50"
+          >
+            {loadingMore ? 'Loading...' : `Show more (${importTotal - importHistory.length} more)`}
+          </button>
+        </div>
+      )}
 
       {/* Clear All Data Button */}
-      {importHistory.length > 0 && (
+      {importTotal > 0 && (
         <div className="px-4 mt-8 mb-8">
           <button
             type="button"
@@ -397,7 +625,7 @@ export const ImportsView: React.FC = () => {
           <div className="flex items-start gap-3 p-3.5 rounded-xl bg-neg/10 text-neg mb-4">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="text-sm">
-              This will permanently delete <strong>all {importHistory.length} imported statements</strong>{' '}
+              This will permanently delete <strong>all {importTotal} imported statements</strong>{' '}
               and all associated transactions.
             </div>
           </div>
@@ -427,6 +655,86 @@ export const ImportsView: React.FC = () => {
             </button>
           </div>
         </div>
+      </BottomSheet>
+
+      {/* Bulk Import Sheet */}
+      <BottomSheet isOpen={!!batch} onClose={closeBatch} title="Import statements">
+        {batch && (() => {
+          const count = (st: BatchStatus) => batch.filter((it) => it.status === st).length;
+          const imported = count('imported');
+          const duplicates = count('duplicate');
+          const failed = count('failed');
+          const locked = count('locked');
+          const summary = [
+            imported && `${imported} imported`,
+            duplicates && `${duplicates} already imported`,
+            locked && `${locked} locked`,
+            failed && `${failed} failed`,
+          ].filter(Boolean).join(' · ');
+          return (
+            <div className="pt-2">
+              <p className="text-sm font-semibold text-ink mb-3">
+                {batchRunning ? `Importing ${Math.min(batchProgress.done + 1, batchProgress.total)} of ${batchProgress.total}...` : summary || 'Nothing imported.'}
+              </p>
+
+              <ul className="list-none m-0 p-0 border border-line rounded-xl overflow-hidden mb-4">
+                {batch.map((it, i) => (
+                  <li key={i} className="px-3.5 py-2.5 border-t border-line first:border-t-0 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm text-ink break-all">{it.file.name}</div>
+                      {it.detail && <div className="text-[13px] text-ink-2 mt-0.5">{it.detail}</div>}
+                    </div>
+                    <span className={`text-xs font-semibold shrink-0 mt-0.5 ${BATCH_STATUS_CLASS[it.status]}`}>
+                      {BATCH_STATUS_LABEL[it.status]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              {!batchRunning && locked > 0 && (
+                <form
+                  className="mb-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleBatchUnlock();
+                  }}
+                >
+                  <p className="text-sm text-ink-2 mb-3">
+                    {locked === 1 ? '1 statement is' : `${locked} statements are`} locked by the bank. Enter the
+                    e-statement password to open {locked === 1 ? 'it' : 'them'}. It is only used for this import
+                    and is not saved.
+                  </p>
+                  <label className="block">
+                    <span className="block text-sm font-semibold text-ink mb-1.5">Password</span>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={batchPasswordInput}
+                      onChange={(e) => setBatchPasswordInput(e.target.value)}
+                      className="w-full bg-paper border border-line rounded-xl px-3.5 min-h-[48px] text-[17px] text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={!batchPasswordInput}
+                    className="w-full min-h-[50px] mt-3 rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+                  >
+                    {locked === 1 ? 'Unlock and import' : `Unlock and import ${locked}`}
+                  </button>
+                </form>
+              )}
+
+              <button
+                type="button"
+                disabled={batchRunning}
+                onClick={closeBatch}
+                className="w-full min-h-[46px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press transition-colors disabled:opacity-50"
+              >
+                {batchRunning ? 'Importing...' : 'Done'}
+              </button>
+            </div>
+          );
+        })()}
       </BottomSheet>
 
       {/* Statement Password Sheet */}

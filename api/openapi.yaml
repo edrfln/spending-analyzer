@@ -84,13 +84,11 @@ paths:
             default: 0
       responses:
         '200':
-          description: Import history records
+          description: One page of import history records, newest first, with the total number of imports
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ImportHistoryItem'
+                $ref: '#/components/schemas/ImportListResponse'
         '500':
           description: Internal server error
           content:
@@ -799,6 +797,20 @@ components:
           type: integer
         skipped_rows:
           type: integer
+
+    ImportListResponse:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportHistoryItem'
+        total:
+          type: integer
+          description: Number of imports across all pages
 
     ImportHistoryItem:
       type: object

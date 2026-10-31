@@ -2,6 +2,11 @@
 SELECT * FROM imports
 ORDER BY imported_at DESC, id DESC;
 
+-- name: ListImportsPage :many
+SELECT * FROM imports
+ORDER BY imported_at DESC, id DESC
+LIMIT ? OFFSET ?;
+
 -- name: GetImportByID :one
 SELECT * FROM imports
 WHERE id = ? LIMIT 1;
