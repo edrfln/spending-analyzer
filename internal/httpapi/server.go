@@ -138,8 +138,10 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 		filename = "statement"
 	}
 
-	// 4. Ingest via Ingest Service
-	result, err := s.ingest.ImportBytes(ctx, accountID, filename, fileBytes)
+	// 4. Ingest via Ingest Service. The optional password opens an encrypted statement PDF;
+	// it is never logged or stored.
+	password := r.FormValue("password")
+	result, err := s.ingest.ImportBytesWithPassword(ctx, accountID, filename, fileBytes, password)
 	if err != nil {
 		s.logger.Warn("statement import failed",
 			slog.String("file", filename),
@@ -174,12 +176,20 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if errors.Is(err, ingest.ErrPasswordRequired) {
+			msg := "this statement is password-protected; enter its password"
+			if password != "" {
+				msg = "that password didn't open the statement; try again"
+			}
+			writeError(w, http.StatusUnprocessableEntity, "password_required", msg)
+			return
+		}
 		if errors.Is(err, ingest.ErrEmptyFile) {
 			writeError(w, http.StatusBadRequest, "bad_request", "statement file is empty")
 			return
 		}
 		if errors.Is(err, ingest.ErrUnsupportedFormat) {
-			writeError(w, http.StatusBadRequest, "unsupported_format", "unsupported statement format: must be Blu CSV, Jago PDF, or SeaBank PDF")
+			writeError(w, http.StatusBadRequest, "unsupported_format", "unsupported statement format: must be Blu CSV, or a Jago, SeaBank or Bank Saqu PDF")
 			return
 		}
 		if errors.Is(err, ingest.ErrAccountMismatch) {

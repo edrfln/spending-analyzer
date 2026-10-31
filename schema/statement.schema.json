@@ -17,7 +17,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": ["blu", "jago", "seabank", "gopay"]
+          "enum": ["blu", "jago", "seabank", "gopay", "saqu"]
         },
         "account_no": {
           "type": ["string", "null"]

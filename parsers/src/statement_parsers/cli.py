@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 import pdfplumber
 
@@ -7,12 +8,17 @@ from statement_parsers.common.balance import BalanceCheckError
 from statement_parsers.jago import parse_jago
 from statement_parsers.seabank import parse_seabank
 from statement_parsers.gopay import parse_gopay
+from statement_parsers.saqu import parse_saqu
+
+# Password for encrypted statements, passed by environment so it never shows in the
+# process list.
+PASSWORD_ENV = "STATEMENT_PDF_PASSWORD"
 
 
-def detect_bank(file_path: str) -> str:
+def detect_bank(file_path: str, password: str | None = None) -> str:
     """Detects bank provider by inspecting the first page text."""
     try:
-        with pdfplumber.open(file_path) as pdf:
+        with pdfplumber.open(file_path, password=password or "") as pdf:
             if not pdf.pages:
                 raise ValueError("PDF has no pages")
             first_page_text = (pdf.pages[0].extract_text() or "").lower()
@@ -21,8 +27,12 @@ def detect_bank(file_path: str) -> str:
                 return "jago"
             if "seabank" in first_page_text or "rekening koran" in first_page_text:
                 return "seabank"
+            if "bank saqu" in first_page_text or "saku utama" in first_page_text:
+                return "saqu"
             if "gopay" in first_page_text:
                 return "gopay"
+    except pdfplumber.utils.exceptions.PdfminerException:
+        raise  # encrypted file: main() reports PASSWORD_REQUIRED
     except Exception as e:
         raise ValueError(f"Failed to inspect PDF for bank auto-detection: {e}")
 
@@ -35,7 +45,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--bank",
-        choices=["auto", "jago", "seabank", "gopay"],
+        choices=["auto", "jago", "seabank", "gopay", "saqu"],
         default="auto",
         help="Bank statement format (default: auto)",
     )
@@ -47,9 +57,10 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        password = os.environ.get(PASSWORD_ENV) or None
         bank = args.bank
         if bank == "auto":
-            bank = detect_bank(args.file)
+            bank = detect_bank(args.file, password)
 
         if bank == "jago":
             result = parse_jago(args.file)
@@ -57,6 +68,8 @@ def main() -> None:
             result = parse_seabank(args.file)
         elif bank == "gopay":
             result = parse_gopay(args.file)
+        elif bank == "saqu":
+            result = parse_saqu(args.file, password)
         else:
             sys.stderr.write(f"Unsupported bank: {bank}\n")
             sys.exit(1)
@@ -69,6 +82,13 @@ def main() -> None:
         # Exit code 2 specifically for balance check failures
         sys.stderr.write(f"Balance check failure: {bce}\n")
         sys.exit(2)
+    except pdfplumber.utils.exceptions.PdfminerException as pe:
+        # pdfminer raises this for encrypted files opened without the right password.
+        if "password" in repr(pe).lower() or "encrypt" in repr(pe).lower():
+            sys.stderr.write("PASSWORD_REQUIRED: statement is password-protected or the password is wrong\n")
+            sys.exit(3)
+        sys.stderr.write(f"Error parsing statement: {pe}\n")
+        sys.exit(1)
     except NotImplementedError as nie:
         sys.stderr.write(f"Not implemented: {nie}\n")
         sys.exit(1)

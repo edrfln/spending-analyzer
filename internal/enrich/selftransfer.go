@@ -87,7 +87,20 @@ func DetectSelfTransfer(
 	// Identify target provider/account if counterparty bank or description indicates an own provider
 	targetProvider := ""
 	var targetAccountID int64
+	// Blu is "BCA Digital" / "PT. Bank Digital BCA" to other banks; without this the
+	// generic "BCA" match below would pick the separate BCA account.
+	if strings.Contains(cpBankUpper, "BCA") && strings.Contains(cpBankUpper, "DIGITAL") {
+		for _, acc := range ownAccounts {
+			if strings.EqualFold(acc.Provider, "blu") && !strings.EqualFold(acc.Provider, currentAccount.Provider) {
+				targetProvider = acc.Provider
+				targetAccountID = acc.ID
+			}
+		}
+	}
 	for _, acc := range ownAccounts {
+		if targetProvider != "" {
+			break
+		}
 		provUpper := strings.ToUpper(acc.Provider)
 		nameUpper := strings.ToUpper(acc.Name)
 

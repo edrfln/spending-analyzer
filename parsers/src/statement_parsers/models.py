@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 class AccountInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["blu", "jago", "seabank", "gopay"]
+    provider: Literal["blu", "jago", "seabank", "gopay", "saqu"]
     account_no: Optional[str] = None
     account_name: Optional[str] = None
 
