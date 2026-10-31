@@ -21,6 +21,7 @@ TIME_PATTERN = re.compile(r"^(\d{2}):(\d{2})$")
 TOTALS_PATTERN = re.compile(r"^(\d[\d.]*)\s+(\d[\d.]*)\s+Rp\s*(\d[\d.]*)\s+Rp\s*(\d[\d.]*)$", re.MULTILINE)
 # Moving money between the GoPay balance and its Simpanan pocket. The row is printed once with
 # a positive amount, yet the statement totals count it as both income and spending.
+GOPAY_LATER = re.compile(r"^gopay later\b", re.IGNORECASE)
 POCKET_TOPUP = re.compile(r"^(simpanan|tabungan) top up$", re.IGNORECASE)
 PHONE_PATTERN = re.compile(r"\+?62\d{8,13}")
 
@@ -201,6 +202,8 @@ def parse_gopay(file_path: str, password: str | None = None) -> StatementOutput:
         if r["amount"] is None or not funded_by_gopay or r["pocket"]:
             continue
 
+        if any(GOPAY_LATER.match(m.strip()) for m in r["methods"]):
+            description += " (GoPay Later)"  # lets a rule tell credit purchases from balance ones
         balance += r["amount"]
         transactions.append(Transaction(
             posted_at=format_wib(posted_at),

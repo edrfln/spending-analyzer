@@ -85,10 +85,10 @@ func TestChallenger_NestedDirectoryCreation(t *testing.T) {
 	assert.Equal(t, 17, merchantCount, "merchants seed count mismatch")
 
 	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM category_rules").Scan(&ruleCount))
-	assert.Equal(t, 32, ruleCount, "category_rules seed count mismatch")
+	assert.Equal(t, 34, ruleCount, "category_rules seed count mismatch")
 
 	require.NoError(t, db.QueryRow("SELECT MAX(version_id) FROM goose_db_version").Scan(&gooseVersion))
-	assert.Equal(t, 10, gooseVersion, "goose migration version should be 10")
+	assert.Equal(t, 11, gooseVersion, "goose migration version should be 11")
 }
 
 // TestChallenger_PRAGMAs verifies PRAGMAs on the open database:
@@ -168,7 +168,7 @@ func TestChallenger_SequentialReopenIdempotency(t *testing.T) {
 
 		var gooseVersion int
 		require.NoError(t, db.QueryRow("SELECT MAX(version_id) FROM goose_db_version").Scan(&gooseVersion))
-		assert.Equal(t, 10, gooseVersion, "iteration %d: goose version mismatch", i)
+		assert.Equal(t, 11, gooseVersion, "iteration %d: goose version mismatch", i)
 
 		// Close connection
 		require.NoError(t, s.Close(), "iteration %d: store.Close failed", i)

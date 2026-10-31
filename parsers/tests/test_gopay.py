@@ -28,11 +28,11 @@ def test_parse_gopay_keeps_only_gopay_funded_rupiah_rows(tmp_path):
     _, kept, _, later = res.transactions
     assert kept.posted_at == "2026-09-22T16:26:00+07:00"
     assert kept.amount == -4840000
-    assert kept.description == "Warung Contoh, Jalan Contoh, Kota Contoh"
+    assert kept.description == "Warung Contoh, Jalan Contoh, Kota Contoh (GoPay Later)"  # Coins + Later
     assert kept.ref == "0220260922CCCC3333z3ID"
     assert kept.type == "expense"
     assert later.amount == -3510000
-    assert later.description == "Kedai Contoh"
+    assert later.description == "Kedai Contoh (GoPay Later)"
 
     assert later.balance == -1150000 - 4840000 + 800000 - 3510000
     assert res.closing_balance == later.balance

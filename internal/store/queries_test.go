@@ -162,7 +162,7 @@ func TestQueries_SeededCategoryRules(t *testing.T) {
 
 	rules, err := q.ListCategoryRules(ctx)
 	require.NoError(t, err)
-	assert.Len(t, rules, 32)
+	assert.Len(t, rules, 34)
 
 	// Verify priority ordering: highest first
 	assert.Equal(t, int64(160), rules[0].Priority)
