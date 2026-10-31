@@ -107,3 +107,16 @@ export function monthPeriod(ym: string): PeriodOption {
     getRange: () => [formatDateISO(new Date(y, m - 1, 1)), formatDateISO(new Date(y, m, 0))],
   };
 }
+
+// The calendar month (YYYY-MM) a range covers exactly, or null when it is not a whole month.
+export function wholeMonthOf(from: string, to: string): string | null {
+  const [y, m, d] = to.split('-').map(Number);
+  const isMonthEnd = new Date(y, m, 0).getDate() === d;
+  return from.endsWith('-01') && from.slice(0, 7) === to.slice(0, 7) && isMonthEnd ? from.slice(0, 7) : null;
+}
+
+// Resolves a period key (a preset's, or "ym:YYYY-MM" for a picked month) to its period.
+export function resolvePeriod(key: string, presets: PeriodOption[]): PeriodOption {
+  if (key.startsWith(MONTH_KEY_PREFIX)) return monthPeriod(key.slice(MONTH_KEY_PREFIX.length));
+  return presets.find((p) => p.key === key) || presets[0];
+}
