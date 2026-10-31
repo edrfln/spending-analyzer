@@ -19,6 +19,9 @@ ROW_DATE_PATTERN = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
 TIME_PATTERN = re.compile(r"^(\d{2}):(\d{2})$")
 # "Total Coins didapatkan | Total Coins dipakai | Total pemasukan | Total pengeluaran" values.
 TOTALS_PATTERN = re.compile(r"^(\d[\d.]*)\s+(\d[\d.]*)\s+Rp\s*(\d[\d.]*)\s+Rp\s*(\d[\d.]*)$", re.MULTILINE)
+# Moving money between the GoPay balance and its Simpanan pocket. The row is printed once with
+# a positive amount, yet the statement totals count it as both income and spending.
+POCKET_TOPUP = re.compile(r"^(simpanan|tabungan) top up$", re.IGNORECASE)
 PHONE_PATTERN = re.compile(r"\+?62\d{8,13}")
 
 # A payment method is GoPay's own money: "Tabungan by Jago" is the GoPay balance (Saldo),
@@ -156,12 +159,16 @@ def parse_gopay(file_path: str, password: str | None = None) -> StatementOutput:
             raise ValueError(f"GoPay row on page {r['page']} has no amount")
         in_rupiah = "rp" in amount_text.lower()
         amount = parse_amount(amount_text) if in_rupiah else None
+        description = " ".join(" ".join(r["description"]).split())
+        pocket = amount is not None and amount > 0 and bool(POCKET_TOPUP.match(description))
         if amount is not None:
             if amount > 0:
                 income += amount
+                if pocket:
+                    expense += amount
             else:
                 expense += -amount
-        parsed.append({**r, "amount": amount})
+        parsed.append({**r, "amount": amount, "pocket": pocket})
 
     # Spending is printed net of the coins applied to it, so it may be up to the coins used
     # below the rows' sum; income has no such adjustment.
@@ -191,7 +198,7 @@ def parse_gopay(file_path: str, password: str | None = None) -> StatementOutput:
                 posted_at=format_wib(posted_at), amount=r["amount"], merchant=description,
                 ref="".join(r["id"]) or None,
             ))
-        if r["amount"] is None or not funded_by_gopay:
+        if r["amount"] is None or not funded_by_gopay or r["pocket"]:
             continue
 
         balance += r["amount"]

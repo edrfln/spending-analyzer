@@ -59,6 +59,20 @@ def test_gopay_with_only_bank_funded_payments_still_returns_hints(tmp_path):
     assert len(res.payment_hints) == 1
 
 
+def test_gopay_pocket_top_up_counts_in_both_totals_but_is_not_imported(tmp_path):
+    # Moving money to the Simpanan pocket is printed once as +Rp115.000, but the statement
+    # totals count it as income and as spending.
+    rows = [
+        ("28/09/2026", "10:03", ["Toko Contoh"], ["0220260928BBBB2222", "y2ID"], ["Tabungan by Jago"], "-Rp11.500"),
+        ("06/09/2026", "15:11", ["Simpanan Top Up"], ["0120260906GGGG7777", "t7ID"], ["Tabungan by Jago"], "Rp115.000"),
+    ]
+    pdf = tmp_path / "gopay_pocket.pdf"
+    write_gopay_pdf(pdf, rows=rows, totals="0 0 Rp115.000 Rp126.500")
+    res = parse_gopay(str(pdf))
+    assert [t.description for t in res.transactions] == ["Toko Contoh"]
+    assert res.excluded_rows == 1
+
+
 def test_gopay_totals_mismatch_fails_check(tmp_path):
     pdf = tmp_path / "gopay_income.pdf"
     write_gopay_pdf(pdf, totals="22 100 Rp9.000 Rp144.900")
