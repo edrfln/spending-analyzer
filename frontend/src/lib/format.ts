@@ -13,26 +13,47 @@ export function rpShort(minorUnits: number | null | undefined): string {
   return 'Rp' + Math.round(rupiah / 1000) + ' rb';
 }
 
+// Statements come from Indonesian banks, so their dates are read in WIB regardless of the viewer's timezone.
+const STATEMENT_TZ = 'Asia/Jakarta';
+
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Formats a date the way the statement means it. A plain "YYYY-MM-DD" is a calendar day with no
+// time of day, so it is shown as is; a timestamp is shown as the day it falls on in WIB (the API
+// sends instants in UTC, where a statement day starting at midnight WIB would still be the
+// previous day). Neither depends on the viewer's timezone. A Date object is formatted as given.
+function formatStatementDate(dateStrOrObj: string | Date, options: Intl.DateTimeFormatOptions): string {
+  if (typeof dateStrOrObj !== 'string') return dateStrOrObj.toLocaleDateString('en-GB', options);
+  if (PLAIN_DATE.test(dateStrOrObj)) {
+    return new Date(dateStrOrObj).toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
+  }
+  return new Date(dateStrOrObj).toLocaleDateString('en-GB', { ...options, timeZone: STATEMENT_TZ });
+}
+
+// The statement day (YYYY-MM-DD, in WIB) a timestamp falls on; used to group transactions by day.
+export function statementDay(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: STATEMENT_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(iso));
+}
+
 export function fmtLong(dateStrOrObj: string | Date | null | undefined): string {
   if (!dateStrOrObj) return '';
-  const d = typeof dateStrOrObj === 'string' ? new Date(dateStrOrObj) : dateStrOrObj;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatStatementDate(dateStrOrObj, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function fmtShort(dateStrOrObj: string | Date | null | undefined): string {
   if (!dateStrOrObj) return '';
-  const d = typeof dateStrOrObj === 'string' ? new Date(dateStrOrObj) : dateStrOrObj;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return formatStatementDate(dateStrOrObj, { day: 'numeric', month: 'short' });
 }
 
 export function fmtWeekday(dateStrOrObj: string | Date | null | undefined): string {
   if (!dateStrOrObj) return '';
-  const d = typeof dateStrOrObj === 'string' ? new Date(dateStrOrObj) : dateStrOrObj;
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return formatStatementDate(dateStrOrObj, { weekday: 'short', day: 'numeric', month: 'short' });
 }
-
-// Statements come from Indonesian banks, so their dates are read in WIB regardless of the viewer's timezone.
-const STATEMENT_TZ = 'Asia/Jakarta';
 
 function statementDateParts(dateStr: string) {
   const parts = new Intl.DateTimeFormat('en-GB', {
