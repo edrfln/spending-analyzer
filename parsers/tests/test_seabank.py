@@ -83,3 +83,48 @@ def test_seabank_private():
         res = parse_seabank(pf)
         assert res.account.provider == "seabank"
         assert len(res.transactions) > 0
+
+
+def _write_seabank_with_deposit_summary(path: Path) -> None:
+    """Fake statement shaped like the real e-statement: the transaction table is followed by a
+    deposit-interest summary whose "TOTAL BUNGA: 0" must not be read as a transaction."""
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas
+
+    c = canvas.Canvas(str(path), pagesize=letter)
+    c.setFont("Helvetica", 9)
+    c.drawString(30, 750, "REKENING KORAN")
+    c.drawString(30, 735, "01 SEP 2026 sampai 30 SEP 2026")
+    c.drawString(30, 720, "NO. REKENING SEABANK: 9012345678")
+    c.drawString(30, 690, "TABUNGAN - RINCIAN TRANSAKSI")
+    c.drawString(30, 675, "TANGGAL")
+    c.drawString(300, 675, "KELUAR (IDR)")
+    c.drawString(400, 675, "MASUK (IDR)")
+    c.drawString(500, 675, "SALDO AKHIR (IDR)")
+
+    c.drawString(30, 650, "05 SEP")
+    c.drawString(90, 650, "Pembayaran")
+    c.drawString(300, 650, "1.500")
+    c.drawString(500, 650, "98.500")
+    c.drawString(30, 620, "30 SEP")
+    c.drawString(90, 620, "Bunga Tabungan")
+    c.drawString(400, 620, "12")
+    c.drawString(500, 620, "98.512")
+
+    c.drawString(30, 580, "DEPOSITO - RINCIAN BUNGA & PAJAK")
+    c.drawString(30, 565, "TIDAK ADA TRANSAKSI")
+    c.drawString(30, 550, "TOTAL BUNGA:")
+    c.drawString(500, 550, "0")
+    c.save()
+
+
+def test_seabank_ignores_deposit_summary_after_the_transactions(tmp_path):
+    pdf = tmp_path / "seabank_deposit.pdf"
+    _write_seabank_with_deposit_summary(pdf)
+
+    res = parse_seabank(str(pdf))
+    assert len(res.transactions) == 2
+    last = res.transactions[-1]
+    assert last.amount == 1200  # Rp12 interest, not overwritten by the summary's 0
+    assert last.balance == 9851200
+    assert res.closing_balance == 9851200
