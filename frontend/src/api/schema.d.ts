@@ -488,6 +488,18 @@ export interface components {
             deleted_rule_id: number;
             message: string;
         };
+        IncomeSource: {
+            /** @description Sender name, e.g. the person or company that paid you */
+            key: string;
+            /** Format: int64 */
+            amount_minor: number;
+            /**
+             * Format: double
+             * @description Share of the period's income
+             */
+            share_percentage: number;
+            transaction_count: number;
+        };
         SummaryMonth: {
             /** @description Month in YYYY-MM form, or the year (YYYY) for the year totals */
             month: string;
@@ -540,6 +552,8 @@ export interface components {
             top_categories: components["schemas"]["BreakdownGroup"][];
             /** @description Up to 5 biggest merchants or payees in the selected month or year */
             top_merchants: components["schemas"]["BreakdownGroup"][];
+            /** @description Who the income came from in the selected month or year, biggest first (up to 5) */
+            income_sources: components["schemas"]["IncomeSource"][];
         };
     };
     responses: never;

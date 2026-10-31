@@ -81,6 +81,11 @@ export function getPeriods(): PeriodOption[] {
         formatDateISO(now),
       ],
     },
+    {
+      key: 'all',
+      label: 'All time',
+      getRange: () => ['2000-01-01', formatDateISO(now)],
+    },
   ];
 }
 
