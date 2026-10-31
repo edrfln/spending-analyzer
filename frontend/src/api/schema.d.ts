@@ -352,6 +352,8 @@ export interface components {
             raw_description: string;
             /** @description Raw description with reference, phone and card numbers removed (e.g. "Top Up E-Wallet · OVO") */
             display_name?: string;
+            /** @description Merchant named by an e-wallet statement for this bank debit (e.g. "GoTagihan" for a vague "Pembayaran dengan Jago" line); absent when none matched */
+            payment_hint?: string;
             /** @description Text a rule saved from this transaction will match (counterparty name, or the merchant part of the description) */
             rule_pattern?: string;
             txn_type: string;

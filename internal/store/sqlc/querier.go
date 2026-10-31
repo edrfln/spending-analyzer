@@ -9,6 +9,7 @@ import (
 )
 
 type Querier interface {
+	ClearTransactionHints(ctx context.Context) error
 	CountAllTransactions(ctx context.Context) (int64, error)
 	CountImportTransactions(ctx context.Context, importID int64) (int64, error)
 	CountImports(ctx context.Context) (int64, error)
@@ -77,6 +78,7 @@ type Querier interface {
 	SetAccountNo(ctx context.Context, arg SetAccountNoParams) (int64, error)
 	// Records the account number read from a statement, without overwriting one set by the user.
 	SetAccountNoIfEmpty(ctx context.Context, arg SetAccountNoIfEmptyParams) error
+	SetTransactionHint(ctx context.Context, arg SetTransactionHintParams) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
 	UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error)
 	UpdateCategoryRule(ctx context.Context, arg UpdateCategoryRuleParams) (CategoryRule, error)

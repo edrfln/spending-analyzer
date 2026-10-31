@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const clearTransactionHints = `-- name: ClearTransactionHints :exec
+DELETE FROM transaction_hints
+`
+
+func (q *Queries) ClearTransactionHints(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearTransactionHints)
+	return err
+}
+
 const insertPaymentHint = `-- name: InsertPaymentHint :exec
 INSERT INTO payment_hints (import_id, posted_at, amount_minor, merchant, ref)
 VALUES (?, ?, ?, ?, ?)
@@ -67,4 +76,19 @@ func (q *Queries) ListPaymentHints(ctx context.Context) ([]PaymentHint, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setTransactionHint = `-- name: SetTransactionHint :exec
+INSERT INTO transaction_hints (transaction_id, merchant) VALUES (?, ?)
+ON CONFLICT (transaction_id) DO UPDATE SET merchant = excluded.merchant
+`
+
+type SetTransactionHintParams struct {
+	TransactionID int64  `json:"transaction_id"`
+	Merchant      string `json:"merchant"`
+}
+
+func (q *Queries) SetTransactionHint(ctx context.Context, arg SetTransactionHintParams) error {
+	_, err := q.db.ExecContext(ctx, setTransactionHint, arg.TransactionID, arg.Merchant)
+	return err
 }

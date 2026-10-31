@@ -473,13 +473,16 @@ type TransactionWithEnrichment struct {
 	CounterpartyName    *string `json:"counterparty_name,omitempty"`
 
 	// DisplayName Raw description with reference, phone and card numbers removed (e.g. "Top Up E-Wallet · OVO")
-	DisplayName    *string         `json:"display_name,omitempty"`
-	Enrichment     *EnrichmentInfo `json:"enrichment,omitempty"`
-	Id             int64           `json:"id"`
-	PostedAt       time.Time       `json:"posted_at"`
-	RawDescription string          `json:"raw_description"`
-	Ref            *string         `json:"ref,omitempty"`
-	RowHash        string          `json:"row_hash"`
+	DisplayName *string         `json:"display_name,omitempty"`
+	Enrichment  *EnrichmentInfo `json:"enrichment,omitempty"`
+	Id          int64           `json:"id"`
+
+	// PaymentHint Merchant named by an e-wallet statement for this bank debit (e.g. "GoTagihan" for a vague "Pembayaran dengan Jago" line); absent when none matched
+	PaymentHint    *string   `json:"payment_hint,omitempty"`
+	PostedAt       time.Time `json:"posted_at"`
+	RawDescription string    `json:"raw_description"`
+	Ref            *string   `json:"ref,omitempty"`
+	RowHash        string    `json:"row_hash"`
 
 	// RulePattern Text a rule saved from this transaction will match (counterparty name, or the merchant part of the description)
 	RulePattern *string `json:"rule_pattern,omitempty"`

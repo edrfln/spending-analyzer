@@ -939,6 +939,9 @@ components:
         display_name:
           type: string
           description: Raw description with reference, phone and card numbers removed (e.g. "Top Up E-Wallet · OVO")
+        payment_hint:
+          type: string
+          description: Merchant named by an e-wallet statement for this bank debit (e.g. "GoTagihan" for a vague "Pembayaran dengan Jago" line); absent when none matched
         rule_pattern:
           type: string
           description: Text a rule saved from this transaction will match (counterparty name, or the merchant part of the description)

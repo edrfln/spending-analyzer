@@ -1449,7 +1449,7 @@ func mapTxFields(
 	categoryID sql.NullInt64, categoryName sql.NullString, categoryColor sql.NullString,
 	platformID sql.NullInt64, platformName sql.NullString,
 	merchantID sql.NullInt64, merchantName sql.NullString,
-	isManual sql.NullInt64, isOneOff sql.NullInt64,
+	isManual sql.NullInt64, isOneOff sql.NullInt64, paymentHint string,
 ) gen.TransactionWithEnrichment {
 	postedAt := parseTimestamp(postedAtStr)
 	var cpName *string
@@ -1488,6 +1488,10 @@ func mapTxFields(
 		CounterpartyAccount: cpAccount,
 		Ref:                 ref,
 		RowHash:             rowHash,
+	}
+
+	if paymentHint != "" {
+		item.PaymentHint = &paymentHint
 	}
 
 	if enrichmentKind.Valid && enrichmentKind.String != "" {
@@ -1532,12 +1536,12 @@ func mapListTransactionWithEnrichment(row sqlc.ListTransactionsWithEnrichmentRow
 	return mapTxFields(row.ID, row.AccountID, row.AccountName, row.PostedAt, row.AmountMinor, row.BalanceMinor,
 		row.RawDescription, row.TxnType, row.CounterpartyName, row.CounterpartyBank, row.CounterpartyAccount,
 		row.Ref, row.RowHash, row.EnrichmentKind, row.CategoryID, row.CategoryName, row.CategoryColor,
-		row.PlatformID, row.PlatformName, row.MerchantID, row.MerchantName, row.IsManual, row.IsOneOff)
+		row.PlatformID, row.PlatformName, row.MerchantID, row.MerchantName, row.IsManual, row.IsOneOff, row.PaymentHint)
 }
 
 func mapGetTransactionWithEnrichment(row sqlc.GetTransactionWithEnrichmentRow) gen.TransactionWithEnrichment {
 	return mapTxFields(row.ID, row.AccountID, row.AccountName, row.PostedAt, row.AmountMinor, row.BalanceMinor,
 		row.RawDescription, row.TxnType, row.CounterpartyName, row.CounterpartyBank, row.CounterpartyAccount,
 		row.Ref, row.RowHash, row.EnrichmentKind, row.CategoryID, row.CategoryName, row.CategoryColor,
-		row.PlatformID, row.PlatformName, row.MerchantID, row.MerchantName, row.IsManual, row.IsOneOff)
+		row.PlatformID, row.PlatformName, row.MerchantID, row.MerchantName, row.IsManual, row.IsOneOff, row.PaymentHint)
 }

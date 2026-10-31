@@ -142,13 +142,15 @@ SELECT
     e.transfer_pair_id,
     e.rule_id,
     e.is_one_off,
-    e.is_manual
+    e.is_manual,
+    COALESCE(th.merchant, '') AS payment_hint
 FROM transactions t
 JOIN accounts a ON t.account_id = a.id
 LEFT JOIN enrichments e ON t.id = e.transaction_id
 LEFT JOIN categories c ON e.category_id = c.id
 LEFT JOIN platforms p ON e.platform_id = p.id
 LEFT JOIN merchants m ON e.merchant_id = m.id
+LEFT JOIN transaction_hints th ON th.transaction_id = t.id
 WHERE t.id = ? LIMIT 1
 `
 
@@ -179,6 +181,7 @@ type GetTransactionWithEnrichmentRow struct {
 	RuleID              sql.NullInt64  `json:"rule_id"`
 	IsOneOff            sql.NullInt64  `json:"is_one_off"`
 	IsManual            sql.NullInt64  `json:"is_manual"`
+	PaymentHint         string         `json:"payment_hint"`
 }
 
 func (q *Queries) GetTransactionWithEnrichment(ctx context.Context, id int64) (GetTransactionWithEnrichmentRow, error) {
@@ -211,6 +214,7 @@ func (q *Queries) GetTransactionWithEnrichment(ctx context.Context, id int64) (G
 		&i.RuleID,
 		&i.IsOneOff,
 		&i.IsManual,
+		&i.PaymentHint,
 	)
 	return i, err
 }
@@ -455,13 +459,15 @@ SELECT
     e.transfer_pair_id,
     e.rule_id,
     e.is_one_off,
-    e.is_manual
+    e.is_manual,
+    COALESCE(th.merchant, '') AS payment_hint
 FROM transactions t
 JOIN accounts a ON t.account_id = a.id
 LEFT JOIN enrichments e ON t.id = e.transaction_id
 LEFT JOIN categories c ON e.category_id = c.id
 LEFT JOIN platforms p ON e.platform_id = p.id
 LEFT JOIN merchants m ON e.merchant_id = m.id
+LEFT JOIN transaction_hints th ON th.transaction_id = t.id
 ORDER BY t.posted_at DESC, t.id DESC
 `
 
@@ -492,6 +498,7 @@ type ListTransactionsWithEnrichmentRow struct {
 	RuleID              sql.NullInt64  `json:"rule_id"`
 	IsOneOff            sql.NullInt64  `json:"is_one_off"`
 	IsManual            sql.NullInt64  `json:"is_manual"`
+	PaymentHint         string         `json:"payment_hint"`
 }
 
 func (q *Queries) ListTransactionsWithEnrichment(ctx context.Context) ([]ListTransactionsWithEnrichmentRow, error) {
@@ -530,6 +537,7 @@ func (q *Queries) ListTransactionsWithEnrichment(ctx context.Context) ([]ListTra
 			&i.RuleID,
 			&i.IsOneOff,
 			&i.IsManual,
+			&i.PaymentHint,
 		); err != nil {
 			return nil, err
 		}

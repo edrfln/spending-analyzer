@@ -451,6 +451,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     const title =
                       t.enrichment?.merchant_name ||
                       t.counterparty_name ||
+                      t.payment_hint ||
                       t.display_name ||
                       t.raw_description ||
                       'Transaction';
@@ -597,6 +598,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         title={
           activeTx?.enrichment?.merchant_name ||
           activeTx?.counterparty_name ||
+          activeTx?.payment_hint ||
           activeTx?.display_name ||
           activeTx?.raw_description ||
           'Transaction'

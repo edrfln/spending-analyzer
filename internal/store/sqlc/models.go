@@ -102,3 +102,8 @@ type Transaction struct {
 	Ref                 string `json:"ref"`
 	RowHash             string `json:"row_hash"`
 }
+
+type TransactionHint struct {
+	TransactionID int64  `json:"transaction_id"`
+	Merchant      string `json:"merchant"`
+}

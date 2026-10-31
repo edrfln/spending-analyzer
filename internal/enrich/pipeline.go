@@ -105,11 +105,7 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listing payment hints: %w", err)
 	}
-	manualTxn := make(map[int64]bool, len(manualEnrichments))
-	for id := range manualEnrichments {
-		manualTxn[id] = true
-	}
-	hintMerchant := MatchPaymentHints(transactions, paymentHints, accountMap, manualTxn)
+	hintMerchant := MatchPaymentHints(transactions, paymentHints, accountMap, nil)
 
 	// 4. Step 1: Self-transfer detection for candidate matching
 	outInfoMap := make(map[int64]SelfTransferInfo)
@@ -306,6 +302,14 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 
 	// 5. Transactionally upsert all enrichments
 	return p.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.ClearTransactionHints(ctx); err != nil {
+			return fmt.Errorf("clearing transaction hints: %w", err)
+		}
+		for txnID, merchant := range hintMerchant {
+			if err := q.SetTransactionHint(ctx, sqlc.SetTransactionHintParams{TransactionID: txnID, Merchant: merchant}); err != nil {
+				return fmt.Errorf("saving hint for txn %d: %w", txnID, err)
+			}
+		}
 		for _, pl := range plans {
 			_, err := q.UpsertEnrichment(ctx, sqlc.UpsertEnrichmentParams{
 				TransactionID:       pl.txnID,

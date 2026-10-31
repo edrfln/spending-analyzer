@@ -66,13 +66,15 @@ SELECT
     e.transfer_pair_id,
     e.rule_id,
     e.is_one_off,
-    e.is_manual
+    e.is_manual,
+    COALESCE(th.merchant, '') AS payment_hint
 FROM transactions t
 JOIN accounts a ON t.account_id = a.id
 LEFT JOIN enrichments e ON t.id = e.transaction_id
 LEFT JOIN categories c ON e.category_id = c.id
 LEFT JOIN platforms p ON e.platform_id = p.id
 LEFT JOIN merchants m ON e.merchant_id = m.id
+LEFT JOIN transaction_hints th ON th.transaction_id = t.id
 WHERE t.id = ? LIMIT 1;
 
 -- name: ListTransactionsWithEnrichment :many
@@ -102,13 +104,15 @@ SELECT
     e.transfer_pair_id,
     e.rule_id,
     e.is_one_off,
-    e.is_manual
+    e.is_manual,
+    COALESCE(th.merchant, '') AS payment_hint
 FROM transactions t
 JOIN accounts a ON t.account_id = a.id
 LEFT JOIN enrichments e ON t.id = e.transaction_id
 LEFT JOIN categories c ON e.category_id = c.id
 LEFT JOIN platforms p ON e.platform_id = p.id
 LEFT JOIN merchants m ON e.merchant_id = m.id
+LEFT JOIN transaction_hints th ON th.transaction_id = t.id
 ORDER BY t.posted_at DESC, t.id DESC;
 
 -- name: ListTransactionsWithEnrichmentByDateRange :many

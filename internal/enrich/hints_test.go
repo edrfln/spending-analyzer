@@ -131,3 +131,39 @@ func TestPipeline_PaymentHintCategorisesBankDebit(t *testing.T) {
 		}
 	}
 }
+
+// The matched merchant is stored so the transaction list can show it.
+func TestPipeline_SavesTransactionHint(t *testing.T) {
+	ctx := context.Background()
+	st := setupTestStore(t)
+	q := st.Queries()
+
+	imp, err := q.CreateImport(ctx, sqlc.CreateImportParams{AccountID: 1, FileHash: "txn-hint-test"})
+	if err != nil {
+		t.Fatalf("creating import: %v", err)
+	}
+	if _, err := q.InsertTransaction(ctx, sqlc.InsertTransactionParams{
+		AccountID: 1, ImportID: imp.ID, PostedAt: "2026-09-10T10:00:00+07:00", AmountMinor: -4500000,
+		RawDescription: "Pembayaran dengan Jago ID# 1 (GoPay)", RowHash: "txn-hint-1",
+	}); err != nil {
+		t.Fatalf("inserting transaction: %v", err)
+	}
+	if err := q.InsertPaymentHint(ctx, sqlc.InsertPaymentHintParams{
+		ImportID: imp.ID, PostedAt: "2026-09-10T10:01:00+07:00", AmountMinor: -4500000, Merchant: "GoTagihan", Ref: "r1",
+	}); err != nil {
+		t.Fatalf("inserting hint: %v", err)
+	}
+	p := NewPipeline(st, categorize.NewCategorizer(st), nil)
+	for i := 0; i < 2; i++ { // recompute twice: the saved hint must not duplicate or go stale
+		if err := p.RecomputeAll(ctx); err != nil {
+			t.Fatalf("RecomputeAll: %v", err)
+		}
+	}
+	rows, err := q.ListTransactionsWithEnrichment(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %d, err = %v", len(rows), err)
+	}
+	if rows[0].PaymentHint != "GoTagihan" {
+		t.Fatalf("payment hint = %q", rows[0].PaymentHint)
+	}
+}
