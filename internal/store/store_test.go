@@ -72,7 +72,7 @@ func TestOpen_InMemory(t *testing.T) {
 	var categoryCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM categories").Scan(&categoryCount)
 	require.NoError(t, err)
-	assert.Equal(t, 12, categoryCount)
+	assert.Equal(t, 13, categoryCount)
 
 	expectedCategories := map[string]struct {
 		color    string
@@ -88,6 +88,7 @@ func TestOpen_InMemory(t *testing.T) {
 		"Transfers to people": {color: "#B4772A", excluded: 0},
 		"PayLater":            {color: "#9A3E7A", excluded: 0},
 		"Cash":                {color: "#6B7F1F", excluded: 0},
+		"Health":              {color: "#D45D8A", excluded: 0},
 		"Savings":             {color: "#55615F", excluded: 1},
 		"Uncategorized":       {color: "#6E7B85", excluded: 0},
 	}
@@ -158,7 +159,7 @@ func TestOpen_InMemory(t *testing.T) {
 	var ruleCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM category_rules").Scan(&ruleCount)
 	require.NoError(t, err)
-	assert.Equal(t, 23, ruleCount)
+	assert.Equal(t, 30, ruleCount)
 
 	// Verify SpayLater rule has kind_override = 'spend'
 	var spayLaterKind string
