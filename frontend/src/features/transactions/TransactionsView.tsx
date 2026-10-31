@@ -4,7 +4,7 @@ import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
 import { MonthPicker } from '../../components/MonthPicker';
 import { useToast } from '../../components/Toast';
-import { rp, fmtLong, fmtWeekday, haptic, getBankInfo } from '../../lib/format';
+import { rp, fmtLong, fmtWeekday, haptic, getBankInfo, statementDay } from '../../lib/format';
 import { getCategoryColor, getPeriods, resolvePeriod, wholeMonthOf, MONTH_KEY_PREFIX } from '../../lib/constants';
 
 interface TransactionsViewProps {
@@ -222,7 +222,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const groupedDays = useMemo(() => {
     const map = new Map<string, any[]>();
     for (const t of transactions) {
-      const d = t.posted_at ? t.posted_at.split('T')[0] : 'Unknown';
+      const d = t.posted_at ? statementDay(t.posted_at) : 'Unknown';
       if (!map.has(d)) map.set(d, []);
       map.get(d)!.push(t);
     }
