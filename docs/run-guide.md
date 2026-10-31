@@ -161,7 +161,7 @@ Open **`http://localhost:5173`**. Vite automatically proxies all `/api/*` and `/
 The application is structured around four primary tabs, accessible via the bottom navigation bar on mobile or the left rail on desktop ($\ge 760\text{px}$):
 
 ### 1. Breakdown Tab (`/`)
-- **Period Filter**: Click the period pill in the header to switch between periods (e.g. *September 2026*, *This month*, *Last 3 months*, *This year*).
+- **Period Filter**: Click the period pill in the header to switch between periods (e.g. *This month*, *Last 3 months*, *This year*), or pick any single month from the month grid at the top of the sheet (step between years with the arrows; future months are disabled).
 - **Spending Hierarchy**: Drill down from `Category › Platform › Merchant` by clicking on list rows or segments of the proportional colored strip.
 - **Back Navigation**: Click the `‹ Back` button in the drill bar or use your browser's back button.
 - **Delta Comparison**: Toggle "Compare with previous period" to inspect spending changes (+/- percentage and amounts) per category.
