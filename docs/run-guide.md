@@ -177,15 +177,16 @@ The application is structured around four primary tabs, accessible via the botto
   - Mark transaction as *"One-off"* (e.g. flights) to isolate irregular large payments from recurring breakdown totals.
 
 ### 3. Imports Tab (`/imports`)
-- **Add a Statement**: Click "Add a statement" (or drag-and-drop) to upload bank statements:
+- **Add Statements**: Click "Add statements" and pick one file or many (up to 100). Several files import one at a time with a result per file; locked PDFs share one password prompt:
   - Blu BCA Digital: CSV export
   - Bank Jago: Monthly history PDF
   - SeaBank: Monthly statement PDF
-  - GoPay: not supported yet (the parser is a stub until a sample statement is available)
+  - Bank Saqu: e-statement PDF (password-protected files ask for the password)
+  - GoPay: "Transaction History" PDF. It has no balances, so it is checked against the statement's income and spending totals instead. Purchases paid from a bank account (Jago, etc.) are already in that bank's statement, so only GoPay-funded rows (GoPay Later, balance) are imported; the rest are counted as "not imported" in the result
   - Files larger than 20 MB are rejected
 - **Integrity Enforcement**: Every imported statement line is validated against `previous_balance + amount == balance`. If tampered or truncated, it is rejected before database insertion.
 - **Tracked Accounts Overview**: Shows which accounts are tracked, untracked, and their latest imported transaction dates.
-- **Import History**: Review past imports, row counts, duplicate counts, and timestamps.
+- **Import History**: One accordion per account shows its latest five statements by period. "View all" (or "Open full history table") opens a table of every statement with an account filter, a sortable statement-period column and "Show more" paging.
 - **Delete Statement**: Click the trash icon next to any import row to remove that statement and all its imported transactions.
 - **Clear All Imported Data**: Tap the "Clear all imported data" button at the bottom of the page to delete all imported statements and transactions in one click while preserving account configurations and custom categorization rules.
 

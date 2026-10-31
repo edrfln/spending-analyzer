@@ -18,6 +18,7 @@ const (
 	FormatJagoPDF    Format = "jago"
 	FormatSeaBankPDF Format = "seabank"
 	FormatSaquPDF    Format = "saqu"
+	FormatGoPayPDF   Format = "gopay"
 	FormatAutoPDF    Format = "auto" // PDF whose provider is resolved by the Python parser
 	FormatUnknown    Format = "unknown"
 )
@@ -60,6 +61,11 @@ func DetectFormat(data []byte) (Format, error) {
 	}
 	if bytes.HasPrefix(trimmed, []byte("%PDF-")) || bytes.Contains(trimmed[:sniffLimit], []byte("%PDF-")) {
 		pdfText := extractPDFText(trimmed)
+		// Checked first: GoPay rows name the bank that paid, so "jago" can appear in its text too.
+		if strings.Contains(pdfText, "total coins") ||
+			(strings.Contains(pdfText, "metode pembayaran") && strings.Contains(pdfText, "id transaksi")) {
+			return FormatGoPayPDF, nil
+		}
 		if strings.Contains(pdfText, "jago") || strings.Contains(pdfText, "kantong utama") {
 			return FormatJagoPDF, nil
 		}

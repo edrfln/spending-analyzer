@@ -96,6 +96,27 @@ func (e GetApiBreakdownParamsLevel) Valid() bool {
 	}
 }
 
+// Defines values for GetApiImportsParamsSort.
+const (
+	ImportedDesc GetApiImportsParamsSort = "imported_desc"
+	PeriodAsc    GetApiImportsParamsSort = "period_asc"
+	PeriodDesc   GetApiImportsParamsSort = "period_desc"
+)
+
+// Valid indicates whether the value is a known member of the GetApiImportsParamsSort enum.
+func (e GetApiImportsParamsSort) Valid() bool {
+	switch e {
+	case ImportedDesc:
+		return true
+	case PeriodAsc:
+		return true
+	case PeriodDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiSummaryParamsPeriod.
 const (
 	GetApiSummaryParamsPeriodMonth GetApiSummaryParamsPeriod = "month"
@@ -330,10 +351,13 @@ type ImportListResponse struct {
 
 // ImportResult defines model for ImportResult.
 type ImportResult struct {
-	AccountId      int64     `json:"account_id"`
-	AccountName    string    `json:"account_name"`
-	AddedRows      int       `json:"added_rows"`
-	ClosingBalance int64     `json:"closing_balance"`
+	AccountId      int64  `json:"account_id"`
+	AccountName    string `json:"account_name"`
+	AddedRows      int    `json:"added_rows"`
+	ClosingBalance int64  `json:"closing_balance"`
+
+	// ExcludedRows Statement rows left out on purpose, e.g. GoPay purchases paid from a bank account that already has them in its own statement
+	ExcludedRows   *int      `json:"excluded_rows,omitempty"`
 	FileHash       string    `json:"file_hash"`
 	Id             int64     `json:"id"`
 	ImportedAt     time.Time `json:"imported_at"`
@@ -519,14 +543,23 @@ type GetApiBreakdownParamsLevel string
 type GetApiImportsParams struct {
 	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// AccountId Only imports for this account; the total then counts that account's imports
+	AccountId *int64 `form:"account_id,omitempty" json:"account_id,omitempty"`
+
+	// Sort Order of the list. period_* sorts by the statement period end, imported_desc by import time
+	Sort *GetApiImportsParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
+
+// GetApiImportsParamsSort defines parameters for GetApiImports.
+type GetApiImportsParamsSort string
 
 // PostApiImportsMultipartBody defines parameters for PostApiImports.
 type PostApiImportsMultipartBody struct {
 	// AccountId Optional target account ID override
 	AccountId *int64 `json:"account_id,omitempty"`
 
-	// File Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
+	// File Statement file (Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF), at most 20 MB
 	File openapi_types.File `json:"file"`
 
 	// Password Password of an encrypted statement PDF. Used only to open the file; never stored. A missing or wrong password returns 422 with error "password_required"

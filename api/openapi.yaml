@@ -20,7 +20,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
+                  description: Statement file (Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF), at most 20 MB
                 account_id:
                   type: integer
                   format: int64
@@ -82,6 +82,21 @@ paths:
           schema:
             type: integer
             default: 0
+        - name: account_id
+          in: query
+          required: false
+          description: Only imports for this account; the total then counts that account's imports
+          schema:
+            type: integer
+            format: int64
+        - name: sort
+          in: query
+          required: false
+          description: Order of the list. period_* sorts by the statement period end, imported_desc by import time
+          schema:
+            type: string
+            enum: [imported_desc, period_desc, period_asc]
+            default: imported_desc
       responses:
         '200':
           description: One page of import history records, newest first, with the total number of imports
@@ -797,7 +812,9 @@ components:
           type: integer
         skipped_rows:
           type: integer
-
+        excluded_rows:
+          type: integer
+          description: Statement rows left out on purpose, e.g. GoPay purchases paid from a bank account that already has them in its own statement
     ImportListResponse:
       type: object
       required:

@@ -3,9 +3,28 @@ SELECT * FROM imports
 ORDER BY imported_at DESC, id DESC;
 
 -- name: ListImportsPage :many
+-- account_id 0 means every account. Ties fall back to import time and id so paging stays stable.
 SELECT * FROM imports
+WHERE (CAST(sqlc.arg(account_id) AS INTEGER) = 0 OR account_id = CAST(sqlc.arg(account_id) AS INTEGER))
 ORDER BY imported_at DESC, id DESC
-LIMIT ? OFFSET ?;
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: ListImportsPageByPeriodDesc :many
+SELECT * FROM imports
+WHERE (CAST(sqlc.arg(account_id) AS INTEGER) = 0 OR account_id = CAST(sqlc.arg(account_id) AS INTEGER))
+ORDER BY COALESCE(period_end, '') DESC, imported_at DESC, id DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: ListImportsPageByPeriodAsc :many
+SELECT * FROM imports
+WHERE (CAST(sqlc.arg(account_id) AS INTEGER) = 0 OR account_id = CAST(sqlc.arg(account_id) AS INTEGER))
+ORDER BY COALESCE(period_end, '') ASC, imported_at DESC, id DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountImportsForAccount :one
+-- account_id 0 counts every account.
+SELECT COUNT(*) FROM imports
+WHERE (CAST(sqlc.arg(account_id) AS INTEGER) = 0 OR account_id = CAST(sqlc.arg(account_id) AS INTEGER));
 
 -- name: GetImportByID :one
 SELECT * FROM imports

@@ -54,6 +54,17 @@ func TestDetectFormat_JagoPDF(t *testing.T) {
 	assert.Equal(t, ingest.FormatJagoPDF, format)
 }
 
+// GoPay rows name the bank that paid, so "Jago" appears in the text; it must still read as GoPay.
+func TestDetectFormat_GoPayPDF(t *testing.T) {
+	root := findProjectRoot(t)
+	data, err := os.ReadFile(filepath.Join(root, "parsers", "tests", "golden", "gopay_sample.pdf"))
+	require.NoError(t, err)
+
+	format, err := ingest.DetectFormat(data)
+	require.NoError(t, err)
+	assert.Equal(t, ingest.FormatGoPayPDF, format)
+}
+
 func TestDetectFormat_SeaBankPDF(t *testing.T) {
 	root := findProjectRoot(t)
 	pdfPath := filepath.Join(root, "parsers", "tests", "golden", "seabank_sample.pdf")
