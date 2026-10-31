@@ -11,7 +11,7 @@ var genericSegments = map[string]bool{
 }
 
 // isGenericSegment reports whether a segment names the source account or card
-// ("Garuda x bluDebit Card - •••• 0013") rather than the merchant.
+// ("Garuda x bluDebit Card - •••• 0000") rather than the merchant.
 func isGenericSegment(text string) bool {
 	lower := strings.ToLower(text)
 	return genericSegments[lower] || strings.Contains(text, "•") || strings.Contains(lower, "debit card")
@@ -129,7 +129,7 @@ func parseSegments(raw string) []descSegment {
 
 // CleanDescription turns a raw bank description into a readable label with reference
 // numbers removed, so repeated payments to the same place group together.
-// "Top Up E-Wallet | OVO 089525694942 | 1785..." -> "Top Up E-Wallet · OVO".
+// "Top Up E-Wallet | OVO 081200000001 | 1785..." -> "Top Up E-Wallet · OVO".
 func CleanDescription(raw string) string {
 	segs := parseSegments(raw)
 	var parts []string

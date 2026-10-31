@@ -439,6 +439,12 @@ type TransactionWithEnrichment struct {
 	TxnType     string  `json:"txn_type"`
 }
 
+// UpdateAccountRequest defines model for UpdateAccountRequest.
+type UpdateAccountRequest struct {
+	// AccountNo Account number; spaces and dashes are ignored. An empty string clears it
+	AccountNo string `json:"account_no"`
+}
+
 // UpdateCategoryRuleRequest defines model for UpdateCategoryRuleRequest.
 type UpdateCategoryRuleRequest struct {
 	CategoryId   *int64  `json:"category_id,omitempty"`
@@ -552,6 +558,9 @@ type GetApiTransactionsParams struct {
 
 // GetApiTransactionsParamsKind defines parameters for GetApiTransactions.
 type GetApiTransactionsParamsKind string
+
+// PatchApiAccountsIdJSONRequestBody defines body for PatchApiAccountsId for application/json ContentType.
+type PatchApiAccountsIdJSONRequestBody = UpdateAccountRequest
 
 // PostApiImportsMultipartRequestBody defines body for PostApiImports for multipart/form-data ContentType.
 type PostApiImportsMultipartRequestBody PostApiImportsMultipartBody
