@@ -128,3 +128,64 @@ def test_seabank_ignores_deposit_summary_after_the_transactions(tmp_path):
     assert last.amount == 1200  # Rp12 interest, not overwritten by the summary's 0
     assert last.balance == 9851200
     assert res.closing_balance == 9851200
+
+
+def _write_seabank_blocks(path: Path) -> None:
+    """Fake statement laid out like the real e-statement: each transaction is a block with a
+    title above its date line (merchant or sender) and a subtitle below (the kind of
+    transaction, or a bank and account number), and an account summary above the table."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    height = A4[1]
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setFont("Helvetica", 9)
+
+    def text(x: float, top: float, s: str) -> None:
+        c.drawString(x, height - top, s)
+
+    text(48, 60, "REKENING KORAN")
+    text(48, 90, "RINGKASAN REKENING")
+    text(48, 102, "01 SEP 2026 sampai 30 SEP 2026")
+    text(148, 114, "TABUNGAN - RINCIAN TRANSAKSI")
+    text(48, 140, "TANGGAL")
+    text(148, 140, "TRANSAKSI")
+    text(303, 140, "KELUAR (IDR)")
+    text(420, 140, "MASUK (IDR)")
+    text(522, 140, "SALDO AKHIR (IDR)")
+
+    def block(top: float, titles: list[str], date: str, keluar: str, masuk: str, saldo: str, subtitles: list[str]) -> None:
+        for i, t in enumerate(titles):
+            text(148, top - 9 * (len(titles) - i), t)
+        text(48, top, date)
+        if keluar:
+            text(303, top, keluar)
+        if masuk:
+            text(420, top, masuk)
+        text(522, top, saldo)
+        for i, t in enumerate(subtitles):
+            text(148, top + 6 + 12 * i, t)
+
+    block(190, ["Bunga Tabungan"], "01 SEP", "", "12", "100.012", ["Bunga"])
+    block(240, ["SpayLater"], "01 SEP", "50.000", "", "50.012", ["Pembayaran"])
+    block(300, ["JANE DOE"], "04 SEP", "", "20.000", "70.012", ["SeaBank 900000001", "Transfer"])
+    c.save()
+
+
+def test_seabank_text_belongs_to_the_nearest_date_line(tmp_path):
+    pdf = tmp_path / "seabank_blocks.pdf"
+    _write_seabank_blocks(pdf)
+
+    res = parse_seabank(str(pdf))
+    interest, payment, transfer = res.transactions
+    # The title above each date line and the subtitle below it describe the same transaction.
+    assert interest.description == "Bunga Tabungan Bunga"
+    assert payment.description == "SpayLater Pembayaran"
+    assert payment.amount == -5000000
+    assert payment.counterparty_bank == "SpayLater"
+    assert transfer.description == "JANE DOE SeaBank 900000001 Transfer"
+    assert transfer.counterparty_bank == "SeaBank"
+    assert transfer.counterparty_account == "900000001"
+    assert transfer.amount == 2000000
+    # The summary above the table is not part of any transaction.
+    assert all("RINGKASAN" not in t.description for t in res.transactions)
