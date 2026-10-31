@@ -107,8 +107,9 @@ func TestDeleteImport_KeepsRowsCoveredByOverlappingImport(t *testing.T) {
 
 		rec := doJSON(t, router, http.MethodGet, "/api/imports", nil)
 		require.Equal(t, http.StatusOK, rec.Code)
-		var items []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec.Body).Decode(&items))
+		var list gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec.Body).Decode(&list))
+		items := list.Items
 		require.Len(t, items, 2)
 		rows := map[int]bool{}
 		for _, it := range items {

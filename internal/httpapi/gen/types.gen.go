@@ -320,6 +320,14 @@ type ImportHistoryItem struct {
 	TotalRows      *int      `json:"total_rows,omitempty"`
 }
 
+// ImportListResponse defines model for ImportListResponse.
+type ImportListResponse struct {
+	Items []ImportHistoryItem `json:"items"`
+
+	// Total Number of imports across all pages
+	Total int `json:"total"`
+}
+
 // ImportResult defines model for ImportResult.
 type ImportResult struct {
 	AccountId      int64     `json:"account_id"`

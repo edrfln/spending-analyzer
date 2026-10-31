@@ -22,10 +22,14 @@ assert {
 }
 
 tests {
-  test("List imports returns 200 array of ImportHistoryItem", function() {
+  test("List imports returns 200 with items and total", function() {
     expect(res.getStatus()).to.equal(200);
-    const history = res.getBody();
+    const body = res.getBody();
+    expect(body).to.have.property('total');
+    expect(body.total).to.be.a('number');
+    const history = body.items;
     expect(history).to.be.an('array');
+    expect(history.length).to.be.at.most(body.total);
     if (history.length > 0) {
       const item = history[0];
       expect(item).to.have.property('id');
@@ -43,5 +47,5 @@ docs {
   - **Endpoint**: `GET /api/imports`
   - **Query Params**: `limit` (int, default 50), `offset` (int, default 0)
   - **Expected Status**: `200 OK`
-  - **Response Schema**: Array of `gen.ImportHistoryItem`
+  - **Response Schema**: `gen.ImportListResponse` — `items` (page of `ImportHistoryItem`, newest first) and `total` (all imports, across pages)
 }

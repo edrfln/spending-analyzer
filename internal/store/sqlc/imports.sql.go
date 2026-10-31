@@ -222,6 +222,49 @@ func (q *Queries) ListImports(ctx context.Context) ([]Import, error) {
 	return items, nil
 }
 
+const listImportsPage = `-- name: ListImportsPage :many
+SELECT id, account_id, file_hash, period_start, period_end, opening_balance, closing_balance, imported_at FROM imports
+ORDER BY imported_at DESC, id DESC
+LIMIT ? OFFSET ?
+`
+
+type ListImportsPageParams struct {
+	Limit  int64 `json:"limit"`
+	Offset int64 `json:"offset"`
+}
+
+func (q *Queries) ListImportsPage(ctx context.Context, arg ListImportsPageParams) ([]Import, error) {
+	rows, err := q.db.QueryContext(ctx, listImportsPage, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Import{}
+	for rows.Next() {
+		var i Import
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.FileHash,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.OpeningBalance,
+			&i.ClosingBalance,
+			&i.ImportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reassignSharedImportTransactions = `-- name: ReassignSharedImportTransactions :exec
 UPDATE transactions
 SET import_id = (

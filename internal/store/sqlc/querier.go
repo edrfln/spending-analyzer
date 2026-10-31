@@ -57,6 +57,7 @@ type Querier interface {
 	ListCategoryRulesWithDetails(ctx context.Context) ([]ListCategoryRulesWithDetailsRow, error)
 	ListFeeTransactions(ctx context.Context) ([]ListFeeTransactionsRow, error)
 	ListImports(ctx context.Context) ([]Import, error)
+	ListImportsPage(ctx context.Context, arg ListImportsPageParams) ([]Import, error)
 	ListMerchants(ctx context.Context) ([]Merchant, error)
 	ListPlatforms(ctx context.Context) ([]Platform, error)
 	ListTransactionsByAccount(ctx context.Context, accountID int64) ([]Transaction, error)
