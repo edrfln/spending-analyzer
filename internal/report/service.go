@@ -448,6 +448,8 @@ func (s *Service) GetNotCounted(ctx context.Context, params gen.GetApiNotCounted
 				title = "bluSaving"
 			} else if strings.Contains(descUpper, "BLUDEPOSIT") {
 				title = "bluDeposit"
+			} else if strings.Contains(descUpper, "UANG KANTONG") || strings.Contains(strings.ToUpper(row.CounterpartyName), "ANTAR KANTONG") {
+				title = "Jago pockets"
 			} else if strings.TrimSpace(row.CounterpartyBank) != "" {
 				title = fmt.Sprintf("To %s", strings.TrimSpace(row.CounterpartyBank))
 			} else if strings.TrimSpace(row.CounterpartyName) != "" {

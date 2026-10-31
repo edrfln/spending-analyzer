@@ -1234,6 +1234,27 @@ components:
         message:
           type: string
 
+    IncomeSource:
+      type: object
+      required:
+        - key
+        - amount_minor
+        - share_percentage
+        - transaction_count
+      properties:
+        key:
+          type: string
+          description: Sender name, e.g. the person or company that paid you
+        amount_minor:
+          type: integer
+          format: int64
+        share_percentage:
+          type: number
+          format: double
+          description: Share of the period's income
+        transaction_count:
+          type: integer
+
     SummaryMonth:
       type: object
       required:
@@ -1278,6 +1299,7 @@ components:
         - trend
         - top_categories
         - top_merchants
+        - income_sources
       properties:
         period:
           type: string
@@ -1324,3 +1346,8 @@ components:
           description: Up to 5 biggest merchants or payees in the selected month or year
           items:
             $ref: '#/components/schemas/BreakdownGroup'
+        income_sources:
+          type: array
+          description: Who the income came from in the selected month or year, biggest first (up to 5)
+          items:
+            $ref: '#/components/schemas/IncomeSource'

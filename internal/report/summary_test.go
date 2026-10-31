@@ -82,6 +82,39 @@ func TestReport_Summary_IncomeSavedAndNet(t *testing.T) {
 	assert.Equal(t, gen.SummaryMonth{Month: "2026-08"}, res.Previous)
 }
 
+// Income sources split the period's income by sender, so they never exceed it and their
+// shares add up to 100% when there are five senders or fewer.
+func TestReport_Summary_IncomeSources(t *testing.T) {
+	_, svc := setupReportTestRig(t)
+
+	res, err := svc.GetSummary(context.Background(), gen.GetApiSummaryParams{Month: strPtr("2026-09")})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, res.IncomeSources)
+	assert.LessOrEqual(t, len(res.IncomeSources), 5)
+	var sum int64
+	var shares float64
+	for i, src := range res.IncomeSources {
+		assert.NotEmpty(t, src.Key)
+		assert.Positive(t, src.TransactionCount)
+		if i > 0 {
+			assert.LessOrEqual(t, src.AmountMinor, res.IncomeSources[i-1].AmountMinor, "sorted biggest first")
+		}
+		sum += src.AmountMinor
+		shares += src.SharePercentage
+	}
+	assert.LessOrEqual(t, sum, res.Current.IncomeMinor)
+	if len(res.IncomeSources) < 5 {
+		assert.Equal(t, res.Current.IncomeMinor, sum)
+		assert.InDelta(t, 100, shares, 0.01)
+	}
+
+	// The same holds for the year view.
+	year, err := svc.GetSummary(context.Background(), yearParams("2026"))
+	require.NoError(t, err)
+	require.NotEmpty(t, year.IncomeSources)
+}
+
 func TestReport_Summary_TrendWindow(t *testing.T) {
 	_, svc := setupReportTestRig(t)
 

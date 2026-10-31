@@ -179,3 +179,53 @@ func RulePattern(raw string) string {
 	}
 	return best
 }
+
+// senderStopWords end a sender name inside a counterparty field such as
+// "JANE DOE Bank Lampung 3..." or "JANE DOE Jago 1081...".
+var senderStopWords = map[string]bool{
+	"BANK": true, "JAGO": true, "BCA": true, "BRI": true, "BNI": true, "MANDIRI": true,
+	"SEABANK": true, "CIMB": true, "PERMATA": true, "DANAMON": true, "BSI": true, "BTN": true,
+	"GOPAY": true, "OVO": true,
+}
+
+// IncomeSender names who an incoming payment came from:
+// "Dana Masuk dari JANE DOE | SEABANK | ..." -> "JANE DOE" (Blu), or the name part of the
+// counterparty field (Jago). Transfers that carry only the sending bank and account are
+// named by bank and the account's last four digits ("BRI ••1234"), so each sending
+// account groups on its own; anything else falls back to the cleaned description.
+func IncomeSender(raw, counterpartyName, counterpartyBank, counterpartyAccount string) string {
+	const marker = "DANA MASUK DARI "
+	if idx := strings.Index(strings.ToUpper(raw), marker); idx >= 0 {
+		name := strings.TrimSpace(strings.Split(raw[idx+len(marker):], "|")[0])
+		if name != "" {
+			return name
+		}
+	}
+	if cp := strings.TrimSpace(counterpartyName); cp != "" {
+		var name []string
+		for _, tok := range strings.Fields(cp) {
+			if senderStopWords[strings.ToUpper(tok)] || strings.IndexFunc(tok, unicode.IsDigit) >= 0 {
+				break
+			}
+			name = append(name, tok)
+		}
+		if len(name) > 0 {
+			return strings.Join(name, " ")
+		}
+		return cp
+	}
+	bank := strings.TrimSpace(counterpartyBank)
+	digits := strings.Map(func(r rune) rune {
+		if unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, counterpartyAccount)
+	switch {
+	case bank != "" && len(digits) >= 4:
+		return bank + " ••" + digits[len(digits)-4:]
+	case bank != "":
+		return bank
+	}
+	return CleanDescription(raw)
+}

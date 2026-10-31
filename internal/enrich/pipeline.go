@@ -248,6 +248,15 @@ func (p *Pipeline) RecomputeAll(ctx context.Context) error {
 			continue
 		}
 
+		// Moves between pockets of the same Jago account, cash deposits and e-wallet
+		// withdrawals only move the user's own money; card refunds give money back.
+		// None of them is spending or income.
+		if kind := ownMoneyMovementKind(txn); kind != "" {
+			plan.kind = kind
+			plans = append(plans, plan)
+			continue
+		}
+
 		// Sign resolution: Remaining negatives -> spend; positives -> income
 		if txn.AmountMinor > 0 {
 			plan.kind = "income"

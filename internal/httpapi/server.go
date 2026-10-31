@@ -1276,7 +1276,11 @@ func (s *Server) GetApiTransactions(w http.ResponseWriter, r *http.Request, para
 			if item.DisplayName != nil {
 				display = strings.ToLower(*item.DisplayName)
 			}
-			if !strings.Contains(desc, qFilter) && !strings.Contains(cp, qFilter) && !strings.Contains(ref, qFilter) && !strings.Contains(display, qFilter) {
+			// The sender label used by Summary's income sources ("BRI ••1234"), so tapping
+			// a source finds its transactions.
+			sender := strings.ToLower(categorize.IncomeSender(row.RawDescription, row.CounterpartyName, row.CounterpartyBank, row.CounterpartyAccount))
+			if !strings.Contains(desc, qFilter) && !strings.Contains(cp, qFilter) && !strings.Contains(ref, qFilter) &&
+				!strings.Contains(display, qFilter) && !strings.Contains(sender, qFilter) {
 				continue
 			}
 		}
