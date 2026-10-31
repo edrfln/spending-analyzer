@@ -34,6 +34,7 @@ func TestPipeline_TopUpValasAndTokopediaRules(t *testing.T) {
 		{"Jual Valas - Dolar AS | bluAccount | X1790664484399999", 41000000, "untracked_transfer", ""},
 		{"Pembayaran QRIS | PT Tokopedia 59400 | 0467807548z5jaa60830", -10806000, "spend", "Shopping"},
 		{"Pembayaran QRIS | Arrabox G510351665 | XxbTpyiVRpfem5a50342", -2200000, "spend", "Uncategorized"},
+		{"Tarik Tunai | Z3HH | 1780186556453828", -10000000, "spend", "Cash"},
 		{"Penempatan bluDeposit 1 bulan | bluDeposit bluDeposit 1", -100000000, "internal_transfer", "Savings"},
 		{"Pencairan bluDeposit | bluDeposit bluDeposit 1", 100000000, "internal_transfer", "Savings"},
 	}

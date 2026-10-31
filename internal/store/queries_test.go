@@ -75,7 +75,7 @@ func TestQueries_SeededCategories(t *testing.T) {
 	q := s.Queries()
 	categories, err := q.ListCategories(ctx)
 	require.NoError(t, err)
-	assert.Len(t, categories, 11)
+	assert.Len(t, categories, 12)
 
 	expectedCategories := map[string]struct {
 		color    string
@@ -90,6 +90,7 @@ func TestQueries_SeededCategories(t *testing.T) {
 		"Pets":                {color: "#2F8C8C", excluded: 0},
 		"Transfers to people": {color: "#B4772A", excluded: 0},
 		"PayLater":            {color: "#9A3E7A", excluded: 0},
+		"Cash":                {color: "#6B7F1F", excluded: 0},
 		"Savings":             {color: "#55615F", excluded: 1},
 		"Uncategorized":       {color: "#6E7B85", excluded: 0},
 	}
@@ -160,7 +161,7 @@ func TestQueries_SeededCategoryRules(t *testing.T) {
 
 	rules, err := q.ListCategoryRules(ctx)
 	require.NoError(t, err)
-	assert.Len(t, rules, 22)
+	assert.Len(t, rules, 23)
 
 	// Verify priority ordering: highest first
 	assert.Equal(t, int64(160), rules[0].Priority)

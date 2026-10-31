@@ -76,7 +76,7 @@ func TestChallenger_NestedDirectoryCreation(t *testing.T) {
 	assert.Equal(t, 6, accountCount, "accounts seed count mismatch")
 
 	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM categories").Scan(&categoryCount))
-	assert.Equal(t, 11, categoryCount, "categories seed count mismatch")
+	assert.Equal(t, 12, categoryCount, "categories seed count mismatch")
 
 	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM platforms").Scan(&platformCount))
 	assert.Equal(t, 6, platformCount, "platforms seed count mismatch")
@@ -85,10 +85,10 @@ func TestChallenger_NestedDirectoryCreation(t *testing.T) {
 	assert.Equal(t, 17, merchantCount, "merchants seed count mismatch")
 
 	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM category_rules").Scan(&ruleCount))
-	assert.Equal(t, 22, ruleCount, "category_rules seed count mismatch")
+	assert.Equal(t, 23, ruleCount, "category_rules seed count mismatch")
 
 	require.NoError(t, db.QueryRow("SELECT MAX(version_id) FROM goose_db_version").Scan(&gooseVersion))
-	assert.Equal(t, 5, gooseVersion, "goose migration version should be 5")
+	assert.Equal(t, 6, gooseVersion, "goose migration version should be 6")
 }
 
 // TestChallenger_PRAGMAs verifies PRAGMAs on the open database:
@@ -168,7 +168,7 @@ func TestChallenger_SequentialReopenIdempotency(t *testing.T) {
 
 		var gooseVersion int
 		require.NoError(t, db.QueryRow("SELECT MAX(version_id) FROM goose_db_version").Scan(&gooseVersion))
-		assert.Equal(t, 5, gooseVersion, "iteration %d: goose version mismatch", i)
+		assert.Equal(t, 6, gooseVersion, "iteration %d: goose version mismatch", i)
 
 		// Close connection
 		require.NoError(t, s.Close(), "iteration %d: store.Close failed", i)
@@ -246,7 +246,7 @@ func TestChallenger_StressConcurrentOpenDemonstration(t *testing.T) {
 				errCh <- fmt.Errorf("worker %d query failed: %w", workerID, err)
 				return
 			}
-			if catCount != 11 {
+			if catCount != 12 {
 				errCh <- fmt.Errorf("worker %d: unexpected category count %d", workerID, catCount)
 				return
 			}
