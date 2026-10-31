@@ -351,10 +351,13 @@ type ImportListResponse struct {
 
 // ImportResult defines model for ImportResult.
 type ImportResult struct {
-	AccountId      int64     `json:"account_id"`
-	AccountName    string    `json:"account_name"`
-	AddedRows      int       `json:"added_rows"`
-	ClosingBalance int64     `json:"closing_balance"`
+	AccountId      int64  `json:"account_id"`
+	AccountName    string `json:"account_name"`
+	AddedRows      int    `json:"added_rows"`
+	ClosingBalance int64  `json:"closing_balance"`
+
+	// ExcludedRows Statement rows left out on purpose, e.g. GoPay purchases paid from a bank account that already has them in its own statement
+	ExcludedRows   *int      `json:"excluded_rows,omitempty"`
 	FileHash       string    `json:"file_hash"`
 	Id             int64     `json:"id"`
 	ImportedAt     time.Time `json:"imported_at"`
@@ -556,7 +559,7 @@ type PostApiImportsMultipartBody struct {
 	// AccountId Optional target account ID override
 	AccountId *int64 `json:"account_id,omitempty"`
 
-	// File Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
+	// File Statement file (Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF), at most 20 MB
 	File openapi_types.File `json:"file"`
 
 	// Password Password of an encrypted statement PDF. Used only to open the file; never stored. A missing or wrong password returns 422 with error "password_required"

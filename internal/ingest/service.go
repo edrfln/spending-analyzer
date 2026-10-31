@@ -34,6 +34,9 @@ type IngestResult struct {
 	TotalRows      int       `json:"total_rows"`
 	AddedRows      int       `json:"added_rows"`
 	SkippedRows    int       `json:"skipped_rows"`
+	// ExcludedRows counts statement rows left out on purpose, e.g. GoPay purchases paid
+	// from a bank account that already has them in its own statement.
+	ExcludedRows int `json:"excluded_rows"`
 	// Duplicate is true when this exact file was imported before and nothing new was stored.
 	Duplicate bool `json:"duplicate"`
 }
@@ -157,7 +160,7 @@ func (s *Service) ImportBytesWithPassword(ctx context.Context, accountID int64, 
 			return nil, fmt.Errorf("%w: parsing blu csv: %w", ErrParseFailed, err)
 		}
 
-	case FormatJagoPDF, FormatSeaBankPDF, FormatSaquPDF, FormatAutoPDF:
+	case FormatJagoPDF, FormatSeaBankPDF, FormatSaquPDF, FormatGoPayPDF, FormatAutoPDF:
 		tmpFile, err := os.CreateTemp("", "statement-*.pdf")
 		if err != nil {
 			return nil, fmt.Errorf("creating temp file for pdf parsing: %w", err)
@@ -366,6 +369,7 @@ func (s *Service) ImportBytesWithPassword(ctx context.Context, accountID int64, 
 			TotalRows:      len(stmt.Transactions),
 			AddedRows:      addedRows,
 			SkippedRows:    skippedRows,
+			ExcludedRows:   stmt.ExcludedRows,
 		}
 		return nil
 	})
@@ -406,6 +410,8 @@ func pdfFormatFromFilename(name string) Format {
 		return FormatSeaBankPDF
 	case strings.Contains(n, "saqu"):
 		return FormatSaquPDF
+	case strings.Contains(n, "gopay"):
+		return FormatGoPayPDF
 	}
 	return FormatAutoPDF
 }

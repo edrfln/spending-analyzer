@@ -20,7 +20,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
+                  description: Statement file (Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF), at most 20 MB
                 account_id:
                   type: integer
                   format: int64
@@ -812,7 +812,9 @@ components:
           type: integer
         skipped_rows:
           type: integer
-
+        excluded_rows:
+          type: integer
+          description: Statement rows left out on purpose, e.g. GoPay purchases paid from a bank account that already has them in its own statement
     ImportListResponse:
       type: object
       required:

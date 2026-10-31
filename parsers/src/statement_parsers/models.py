@@ -33,3 +33,5 @@ class StatementOutput(BaseModel):
     opening_balance: int
     closing_balance: int
     transactions: list[Transaction]
+    # Rows in the statement left out on purpose (e.g. paid from another account's own statement).
+    excluded_rows: int = 0

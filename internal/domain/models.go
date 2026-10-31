@@ -61,7 +61,9 @@ type ParsedStatement struct {
 	ClosingBalance  int64
 	TotalIncome     int64
 	TotalExpense    int64
-	Transactions    []ParsedTransaction
+	// ExcludedRows counts statement rows the parser left out on purpose.
+	ExcludedRows int
+	Transactions []ParsedTransaction
 }
 
 // ParsedTransaction represents an extracted transaction prior to DB insertion.

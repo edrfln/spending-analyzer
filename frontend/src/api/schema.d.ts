@@ -294,6 +294,8 @@ export interface components {
             total_rows: number;
             added_rows: number;
             skipped_rows: number;
+            /** @description Statement rows left out on purpose, e.g. GoPay purchases paid from a bank account that already has them in its own statement */
+            excluded_rows?: number;
         };
         ImportListResponse: {
             items: components["schemas"]["ImportHistoryItem"][];
@@ -617,7 +619,7 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
+                     * @description Statement file (Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF), at most 20 MB
                      */
                     file: string;
                     /**

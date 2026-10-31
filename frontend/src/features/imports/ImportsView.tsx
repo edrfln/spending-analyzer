@@ -12,7 +12,7 @@ const MAX_BATCH_FILES = 100;
 
 // What one upload to POST /api/imports turned out to be.
 type UploadOutcome =
-  | { kind: 'imported'; rows: number; period: string; account: string }
+  | { kind: 'imported'; rows: number; period: string; account: string; excluded: number }
   | { kind: 'duplicate'; period: string }
   | { kind: 'needs_password'; message: string | null }
   | { kind: 'failed'; message: string; network?: boolean };
@@ -41,6 +41,14 @@ const BATCH_STATUS_CLASS: Record<BatchStatus, string> = {
   duplicate: 'text-ink-2',
   locked: 'text-neg',
   failed: 'text-neg',
+};
+
+// Rows a parser left out on purpose (GoPay purchases a bank account already has in its statement).
+const excludedNote = (n: number, short = false): string => {
+  if (!n) return '';
+  return short
+    ? `${n} paid from your bank accounts, not imported`
+    : ` ${n} ${n === 1 ? 'row was' : 'rows were'} paid from your bank accounts and already in their statements, so ${n === 1 ? 'it was' : 'they were'} not imported.`;
 };
 
 export const ImportsView: React.FC = () => {
@@ -227,6 +235,7 @@ export const ImportsView: React.FC = () => {
         rows: data.total_rows ?? data.rows_inserted ?? 0,
         period,
         account: data.account_name || data.provider || file.name,
+        excluded: data.excluded_rows ?? 0,
       };
     } catch (err: any) {
       console.error('File upload failed', err);
@@ -261,10 +270,11 @@ export const ImportsView: React.FC = () => {
             : `${file.name} was already imported. Nothing changed.`
         );
       } else {
+        const left = excludedNote(out.excluded);
         showToast(
           out.period
-            ? `Imported ${out.rows} rows from ${out.account}, ${out.period}. Balance check passed.`
-            : `Imported ${out.rows} rows from ${file.name}. Balance check passed.`
+            ? `Imported ${out.rows} rows from ${out.account}, ${out.period}. Balance check passed.${left}`
+            : `Imported ${out.rows} rows from ${file.name}. Balance check passed.${left}`
         );
       }
 
@@ -319,7 +329,7 @@ export const ImportsView: React.FC = () => {
           if (usedPassword) batchPassword.current = usedPassword;
           updateBatchItem(index, {
             status: 'imported',
-            detail: [out.period, `${out.rows} rows`].filter(Boolean).join(' · '),
+            detail: [out.period, `${out.rows} rows`, excludedNote(out.excluded, true)].filter(Boolean).join(' · '),
           });
         }
         setBatchProgress({ done: position + 1, total: indices.length });
@@ -443,7 +453,7 @@ export const ImportsView: React.FC = () => {
           className="sr-only"
         />
         <p className="text-center text-ink-2 text-sm mt-2 mb-6">
-          Blu CSV, or a Jago, SeaBank or Bank Saqu PDF. Select several files to import them in one go.
+          Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF. Select several files to import them in one go.
         </p>
       </div>
 

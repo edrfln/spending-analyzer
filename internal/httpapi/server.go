@@ -238,6 +238,7 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 		TotalRows:      result.TotalRows,
 		AddedRows:      result.AddedRows,
 		SkippedRows:    result.SkippedRows,
+		ExcludedRows:   &result.ExcludedRows,
 	})
 }
 
