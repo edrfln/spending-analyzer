@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Upload, Trash2, AlertTriangle } from 'lucide-react';
+import { Upload, Trash2, AlertTriangle, ChevronRight } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
@@ -17,6 +17,44 @@ export const ImportsView: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [deleting, setDeleting] = useState<boolean>(false);
+
+  // Account number editor
+  const [editAccount, setEditAccount] = useState<any | null>(null);
+  const [accountNoInput, setAccountNoInput] = useState<string>('');
+  const [savingAccountNo, setSavingAccountNo] = useState<boolean>(false);
+
+  const openAccountEditor = (a: any) => {
+    haptic();
+    setEditAccount(a);
+    setAccountNoInput(a.account_no || '');
+  };
+
+  const handleSaveAccountNo = async () => {
+    if (!editAccount) return;
+    haptic();
+    setSavingAccountNo(true);
+    try {
+      const res = await apiClient.PATCH('/api/accounts/{id}', {
+        params: { path: { id: editAccount.id } },
+        body: { account_no: accountNoInput },
+      });
+      if (res.error) {
+        showToast(res.error.message || 'Could not save the account number.');
+        return;
+      }
+      showToast(
+        res.data?.account_no
+          ? `Saved. Transfers to ${res.data.account_no} now count as your own.`
+          : 'Account number removed.'
+      );
+      setEditAccount(null);
+      await loadData();
+    } catch (err: any) {
+      showToast(`Error: ${err.message || 'Failed to save'}`);
+    } finally {
+      setSavingAccountNo(false);
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -176,23 +214,34 @@ export const ImportsView: React.FC = () => {
         {accounts.map((a) => {
           const isTracked = !!a.tracked;
           return (
-            <li
-              key={a.id || a.key || a.name}
-              className="p-3.5 px-4 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 items-center border-t border-line first:border-t-0 min-h-[60px]"
-            >
-              <span className="font-semibold text-ink truncate">{a.name}</span>
-              <span className={`text-sm font-semibold ${isTracked ? 'text-pos' : 'text-ink-2'}`}>
-                {isTracked ? 'Tracked' : 'Untracked'}
-              </span>
-              <span className="text-[13px] text-ink-2 col-span-2">
-                {isTracked
-                  ? a.imported_upto
-                    ? `Imported up to ${fmtPeriod(a.imported_upto, a.imported_upto)}`
-                    : a.last_imported_at
-                    ? `Last imported ${fmtLong(a.last_imported_at)}`
-                    : 'Tracked account'
-                  : 'Transfers to it are set aside, not counted'}
-              </span>
+            <li key={a.id || a.key || a.name} className="border-t border-line first:border-t-0">
+              <button
+                type="button"
+                onClick={() => openAccountEditor(a)}
+                className="w-full text-left bg-transparent p-3.5 px-4 grid grid-cols-[minmax(0,1fr)_auto_16px] gap-x-3 gap-y-0.5 items-center min-h-[60px] hover:bg-press/60 active:bg-press transition-colors"
+                aria-label={`${a.name}: ${a.account_no ? `account number ${a.account_no}` : 'add account number'}`}
+              >
+                <span className="font-semibold text-ink truncate">{a.name}</span>
+                <span className={`text-sm font-semibold ${isTracked ? 'text-pos' : 'text-ink-2'}`}>
+                  {isTracked ? 'Tracked' : 'Untracked'}
+                </span>
+                <ChevronRight className="w-4 h-4 text-ink-2 row-span-2" />
+                <span className="text-[13px] text-ink-2 col-span-2">
+                  {isTracked
+                    ? a.imported_upto
+                      ? `Imported up to ${fmtPeriod(a.imported_upto, a.imported_upto)}`
+                      : a.last_imported_at
+                      ? `Last imported ${fmtLong(a.last_imported_at)}`
+                      : 'Tracked account'
+                    : 'Transfers to it are set aside, not counted'}
+                  {' · '}
+                  {a.account_no ? (
+                    <span className="font-mono">{a.account_no}</span>
+                  ) : (
+                    <span className="text-neg font-semibold">Add account number</span>
+                  )}
+                </span>
+              </button>
             </li>
           );
         })}
@@ -349,6 +398,55 @@ export const ImportsView: React.FC = () => {
             </button>
           </div>
         </div>
+      </BottomSheet>
+
+      {/* Account Number Sheet */}
+      <BottomSheet
+        isOpen={!!editAccount}
+        onClose={() => setEditAccount(null)}
+        title={editAccount ? `${editAccount.name} account number` : 'Account number'}
+      >
+        {editAccount && (
+          <div className="pt-2">
+            <p className="text-sm text-ink-2 mb-4">
+              Transfers from your other banks to this number count as moving your own money instead of
+              spending. Some banks show only the destination number, not your name.
+              {editAccount.provider === 'blu' && ' Blu fills this in automatically when you import a statement.'}
+            </p>
+            <label className="block">
+              <span className="block text-sm font-semibold text-ink mb-1.5">Account number</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={accountNoInput}
+                onChange={(e) => setAccountNoInput(e.target.value)}
+                placeholder="e.g. 0123456789"
+                className="w-full bg-paper border border-line rounded-xl px-3.5 min-h-[48px] text-[17px] font-mono text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <p className="text-xs text-ink-2 mt-1.5 mb-6">Spaces and dashes are ignored. Leave empty to remove it.</p>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={savingAccountNo}
+                onClick={handleSaveAccountNo}
+                className="w-full min-h-[50px] rounded-xl bg-ink text-sheet font-semibold text-base hover:opacity-90 active:opacity-80 transition-opacity disabled:opacity-50"
+              >
+                {savingAccountNo ? 'Saving and re-checking transactions...' : 'Save'}
+              </button>
+              <button
+                type="button"
+                disabled={savingAccountNo}
+                onClick={() => setEditAccount(null)}
+                className="w-full min-h-[46px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </BottomSheet>
     </section>
   );

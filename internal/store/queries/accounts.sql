@@ -48,3 +48,14 @@ RETURNING *;
 -- name: DeleteAccount :exec
 DELETE FROM accounts
 WHERE id = ?;
+
+-- name: SetAccountNoIfEmpty :exec
+-- Records the account number read from a statement, without overwriting one set by the user.
+UPDATE accounts
+SET account_no = ?
+WHERE id = ? AND (account_no IS NULL OR account_no = '');
+
+-- name: SetAccountNo :execrows
+UPDATE accounts
+SET account_no = ?
+WHERE id = ?;

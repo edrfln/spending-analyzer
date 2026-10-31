@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/edrfln/spending-analyzer/internal/categorize"
+	"github.com/edrfln/spending-analyzer/internal/domain"
 	"github.com/edrfln/spending-analyzer/internal/enrich"
 	"github.com/edrfln/spending-analyzer/internal/httpapi/gen"
 	"github.com/edrfln/spending-analyzer/internal/ingest"
@@ -403,6 +404,55 @@ func (s *Server) GetApiAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, accounts)
+}
+
+// PatchApiAccountsId handles PATCH /api/accounts/{id}.
+// It sets the account number used to recognise transfers to this account as the user's
+// own, then re-classifies all transactions.
+func (s *Server) PatchApiAccountsId(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+
+	var req gen.UpdateAccountRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+		return
+	}
+	acctNo := domain.NormalizeAccountNo(req.AccountNo)
+	if strings.TrimSpace(req.AccountNo) != "" && (len(acctNo) < 6 || len(acctNo) > 20) {
+		writeError(w, http.StatusBadRequest, "bad_request", "account number must have 6 to 20 digits")
+		return
+	}
+
+	affected, err := s.store.Queries().SetAccountNo(ctx, sqlc.SetAccountNoParams{AccountNo: acctNo, ID: id})
+	if err != nil {
+		s.logger.Error("failed to set account number", slog.Int64("account_id", id), slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to save account number")
+		return
+	}
+	if affected == 0 {
+		writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("account %d not found", id))
+		return
+	}
+
+	if err := s.recompute(ctx); err != nil {
+		s.logger.Error("failed to recompute after account update", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "account saved but re-classifying transactions failed")
+		return
+	}
+
+	rows, err := s.store.Queries().ListAccountsWithLastImport(ctx)
+	if err != nil {
+		s.logger.Error("failed to list accounts", slog.String("error", err.Error()))
+		writeError(w, http.StatusInternalServerError, "internal_error", "Failed to retrieve accounts")
+		return
+	}
+	for _, row := range rows {
+		if row.ID == id {
+			writeJSON(w, http.StatusOK, mapAccountRowToGen(row))
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("account %d not found", id))
 }
 
 // mapAccountRowToGen converts a sqlc.ListAccountsWithLastImportRow to an OpenAPI gen.Account model.

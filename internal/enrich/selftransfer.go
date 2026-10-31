@@ -3,6 +3,7 @@ package enrich
 import (
 	"strings"
 
+	"github.com/edrfln/spending-analyzer/internal/domain"
 	"github.com/edrfln/spending-analyzer/internal/store/sqlc"
 )
 
@@ -26,7 +27,7 @@ func DetectSelfTransfer(
 	descUpper := strings.ToUpper(txn.RawDescription)
 	cpNameUpper := strings.ToUpper(strings.TrimSpace(txn.CounterpartyName))
 	cpBankUpper := strings.ToUpper(strings.TrimSpace(txn.CounterpartyBank))
-	cpAccountUpper := strings.ToUpper(strings.TrimSpace(txn.CounterpartyAccount))
+	cpAccountNo := domain.NormalizeAccountNo(txn.CounterpartyAccount)
 
 	info := SelfTransferInfo{
 		IsOutgoing: txn.AmountMinor < 0,
@@ -69,11 +70,12 @@ func DetectSelfTransfer(
 		}
 	}
 
-	// 4. Counterparty account number matches any own account
+	// 4. Counterparty account number matches any own account (digits only, so
+	// formatting differences between banks don't matter)
 	matchesOwnAccountNo := false
-	if cpAccountUpper != "" {
+	if cpAccountNo != "" {
 		for _, acc := range ownAccounts {
-			if acc.AccountNo != "" && acc.AccountNo == cpAccountUpper {
+			if own := domain.NormalizeAccountNo(acc.AccountNo); own != "" && own == cpAccountNo {
 				matchesOwnAccountNo = true
 				info.TargetAccountID = acc.ID
 				info.TargetProvider = acc.Provider
@@ -103,8 +105,12 @@ func DetectSelfTransfer(
 	// If counterparty matches owner or own account number, this is definitely a self-transfer
 	if matchesOwner || matchesOwnAccountNo {
 		info.IsSelfTransfer = true
-		info.TargetProvider = targetProvider
-		info.TargetAccountID = targetAccountID
+		// An account-number match names the exact account; the bank-name guess is only a
+		// fallback ("BCA Digital" would otherwise be read as the BCA account, not Blu).
+		if !matchesOwnAccountNo {
+			info.TargetProvider = targetProvider
+			info.TargetAccountID = targetAccountID
+		}
 		return info
 	}
 
