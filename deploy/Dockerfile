@@ -24,12 +24,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/spend ./cmd/spend
+    go build -trimpath -ldflags="-s -w" -o /out/spend ./cmd/spend && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go install -trimpath -ldflags="-s -w" github.com/benbjohnson/litestream/cmd/litestream@v0.5.17 && \
+    (cp /go/bin/${TARGETOS}_${TARGETARCH}/litestream /out/litestream 2>/dev/null || cp /go/bin/litestream /out/litestream)
 
 # ---- Runtime: Python 3.12 slim + uv for the PDF parsers, plus the Go binaries ----
 FROM python:3.12-slim-bookworm AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.8.24 /uv /usr/local/bin/uv
-COPY --from=litestream/litestream:0.3.13 /usr/local/bin/litestream /usr/local/bin/litestream
 
 ENV UV_FROZEN=1 \
     UV_NO_DEV=1 \
@@ -49,7 +51,7 @@ RUN uv sync --directory parsers --no-install-project
 COPY parsers/src parsers/src
 RUN uv sync --directory parsers && rm -rf /tmp/uv-cache
 
-COPY --from=gobuild /out/server /out/spend /usr/local/bin/
+COPY --from=gobuild /out/server /out/spend /out/litestream /usr/local/bin/
 COPY deploy/litestream.yml /etc/litestream.yml
 COPY --chmod=0755 deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 
