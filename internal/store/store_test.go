@@ -159,7 +159,7 @@ func TestOpen_InMemory(t *testing.T) {
 	var ruleCount int
 	err = db.QueryRow("SELECT COUNT(*) FROM category_rules").Scan(&ruleCount)
 	require.NoError(t, err)
-	assert.Equal(t, 34, ruleCount)
+	assert.Equal(t, 33, ruleCount)
 
 	// Verify SpayLater rule has kind_override = 'spend'
 	var spayLaterKind string

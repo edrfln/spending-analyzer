@@ -31,8 +31,7 @@ func TestPipeline_HealthRules(t *testing.T) {
 		{"Pembayaran QRIS | Kimia Farma 0123 35000 | 0100000000a0aaa00005", "Health"},
 		{"Pembayaran QRIS | Warung Contoh 20000 | 0100000000a0aaa00006", "Uncategorized"},
 		{"Pembayaran dengan Jago ID# 0320260729AAAA (0P0a4y - GoBills - GoPay #1 1726868228- 228750-GOBILLS)", "Bills & utilities"},
-		{"GoTagihan (GoPay Later)", "PayLater"},
-		{"GoTagihan", "Bills & utilities"},
+		{"GoTagihan [Later]", "Bills & utilities"},
 		// A more specific, higher-priority rule still wins over the keywords.
 		{"Pembayaran QRIS | PT Tokopedia 59400 | 0100000000a0aaa00007", "Shopping"},
 	}

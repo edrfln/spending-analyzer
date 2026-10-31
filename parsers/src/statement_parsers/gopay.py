@@ -203,7 +203,7 @@ def parse_gopay(file_path: str, password: str | None = None) -> StatementOutput:
             continue
 
         if any(GOPAY_LATER.match(m.strip()) for m in r["methods"]):
-            description += " (GoPay Later)"  # lets a rule tell credit purchases from balance ones
+            description += " [Later]"  # lets a rule tell credit purchases from balance ones
         balance += r["amount"]
         transactions.append(Transaction(
             posted_at=format_wib(posted_at),

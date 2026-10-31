@@ -167,3 +167,45 @@ func TestPipeline_SavesTransactionHint(t *testing.T) {
 		t.Fatalf("payment hint = %q", rows[0].PaymentHint)
 	}
 }
+
+// Paying the GoPay Later bill from a bank settles purchases already counted from the GoPay
+// statement, so it is set aside; the purchases themselves are not.
+func TestPipeline_GoPayLaterRepaymentIsSetAside(t *testing.T) {
+	ctx := context.Background()
+	st := setupTestStore(t)
+	q := st.Queries()
+	imp, err := q.CreateImport(ctx, sqlc.CreateImportParams{AccountID: 1, FileHash: "later-repay-test"})
+	if err != nil {
+		t.Fatalf("creating import: %v", err)
+	}
+	descs := []string{
+		"Pembayaran dengan Jago ID# 1 (0P0a4y - GoPay Later)",
+		"Pembayaran dengan Jago ID# 2 (GPoaByills - GoPay Later #1- GOBILLS)",
+		"Apotek Contoh [Later]",
+	}
+	for i, d := range descs {
+		if _, err := q.InsertTransaction(ctx, sqlc.InsertTransactionParams{
+			AccountID: 1, ImportID: imp.ID, PostedAt: "2026-09-10T10:00:00+07:00", AmountMinor: -5000000,
+			RawDescription: d, RowHash: "later-repay-" + string(rune('a'+i)),
+		}); err != nil {
+			t.Fatalf("inserting: %v", err)
+		}
+	}
+	if err := NewPipeline(st, categorize.NewCategorizer(st), nil).RecomputeAll(ctx); err != nil {
+		t.Fatalf("RecomputeAll: %v", err)
+	}
+	txns, _ := q.ListAllTransactions(ctx)
+	for _, tx := range txns {
+		e, err := q.GetEnrichmentByTransactionID(ctx, tx.ID)
+		if err != nil {
+			t.Fatalf("enrichment: %v", err)
+		}
+		want := "untracked_transfer"
+		if tx.RawDescription == descs[2] {
+			want = "spend"
+		}
+		if e.Kind != want {
+			t.Errorf("%q: kind = %q, want %q", tx.RawDescription, e.Kind, want)
+		}
+	}
+}
