@@ -608,7 +608,7 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description Statement file (Blu CSV, Jago PDF, or SeaBank PDF), at most 20 MB
+                     * @description Statement file (Blu CSV, or a Jago, SeaBank or Bank Saqu PDF), at most 20 MB
                      */
                     file: string;
                     /**
@@ -616,6 +616,11 @@ export interface operations {
                      * @description Optional target account ID override
                      */
                     account_id?: number;
+                    /**
+                     * Format: password
+                     * @description Password of an encrypted statement PDF. Used only to open the file; never stored. A missing or wrong password returns 422 with error "password_required"
+                     */
+                    password?: string;
                 };
             };
         };

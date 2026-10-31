@@ -88,6 +88,12 @@ func (s *Service) ImportPath(ctx context.Context, accountID int64, filePath stri
 // ImportBytes processes statement bytes through hashing, validation, storage, and atomic DB insertion.
 // If accountID <= 0, the target account is automatically resolved from the parsed statement provider.
 func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename string, data []byte) (*IngestResult, error) {
+	return s.ImportBytesWithPassword(ctx, accountID, filename, data, "")
+}
+
+// ImportBytesWithPassword is ImportBytes for a statement PDF that may be password-protected.
+// The password is only used to open the file for parsing; it is never stored.
+func (s *Service) ImportBytesWithPassword(ctx context.Context, accountID int64, filename string, data []byte, password string) (*IngestResult, error) {
 	if len(data) == 0 {
 		return nil, ErrEmptyFile
 	}
@@ -151,7 +157,7 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 			return nil, fmt.Errorf("%w: parsing blu csv: %w", ErrParseFailed, err)
 		}
 
-	case FormatJagoPDF, FormatSeaBankPDF, FormatAutoPDF:
+	case FormatJagoPDF, FormatSeaBankPDF, FormatSaquPDF, FormatAutoPDF:
 		tmpFile, err := os.CreateTemp("", "statement-*.pdf")
 		if err != nil {
 			return nil, fmt.Errorf("creating temp file for pdf parsing: %w", err)
@@ -165,8 +171,11 @@ func (s *Service) ImportBytes(ctx context.Context, accountID int64, filename str
 		}
 		_ = tmpFile.Close()
 
-		stmt, err = pdfparser.Parse(ctx, s.parsersDir, tmpPath, string(format))
+		stmt, err = pdfparser.ParseWithPassword(ctx, s.parsersDir, tmpPath, string(format), password)
 		if err != nil {
+			if errors.Is(err, pdfparser.ErrPasswordRequired) {
+				return nil, ErrPasswordRequired
+			}
 			if balErr, ok := AsBalanceError(err); ok {
 				return nil, balErr
 			}
@@ -395,6 +404,8 @@ func pdfFormatFromFilename(name string) Format {
 		return FormatJagoPDF
 	case strings.Contains(n, "seabank"):
 		return FormatSeaBankPDF
+	case strings.Contains(n, "saqu"):
+		return FormatSaquPDF
 	}
 	return FormatAutoPDF
 }

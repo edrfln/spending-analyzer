@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
@@ -39,8 +40,21 @@ type rawOutput struct {
 	} `json:"transactions"`
 }
 
+// ErrPasswordRequired is returned when the PDF parser reports exit code 3: the statement
+// is encrypted and no password, or the wrong one, was given.
+var ErrPasswordRequired = errors.New("statement is password-protected or the password is wrong")
+
+// passwordEnv carries the statement password to the parser without exposing it in the
+// process arguments.
+const passwordEnv = "STATEMENT_PDF_PASSWORD"
+
 // Parse executes the Python statement-parse CLI via uv and returns the ParsedStatement.
 func Parse(ctx context.Context, parsersDir, filePath, bank string) (*domain.ParsedStatement, error) {
+	return ParseWithPassword(ctx, parsersDir, filePath, bank, "")
+}
+
+// ParseWithPassword is Parse for a statement that may be password-protected.
+func ParseWithPassword(ctx context.Context, parsersDir, filePath, bank, password string) (*domain.ParsedStatement, error) {
 	if bank == "" {
 		bank = "auto"
 	}
@@ -51,6 +65,10 @@ func Parse(ctx context.Context, parsersDir, filePath, bank string) (*domain.Pars
 	}
 
 	cmd := exec.CommandContext(ctx, "uv", "run", "--directory", parsersDir, "statement-parse", "--bank", bank, absFilePath)
+	cmd.Env = os.Environ()
+	if password != "" {
+		cmd.Env = append(cmd.Env, passwordEnv+"="+password)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -60,6 +78,9 @@ func Parse(ctx context.Context, parsersDir, filePath, bank string) (*domain.Pars
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 2 {
 			return nil, fmt.Errorf("%w: %s", ErrBalanceCheckFailed, bytes.TrimSpace(stderr.Bytes()))
+		}
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 3 {
+			return nil, ErrPasswordRequired
 		}
 		return nil, fmt.Errorf("statement-parse CLI error (exit %v): %s", err, bytes.TrimSpace(stderr.Bytes()))
 	}
