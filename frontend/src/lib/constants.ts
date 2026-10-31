@@ -8,6 +8,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   'Pets': 'var(--c-pets)',
   'Transfers to people': 'var(--c-people)',
   'PayLater': 'var(--c-paylater)',
+  'Cash': 'var(--c-cash)',
 };
 
 export const DEFAULT_CATEGORY_COLOR = 'var(--c-ent)';
