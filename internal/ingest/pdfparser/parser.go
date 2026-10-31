@@ -27,6 +27,7 @@ type rawOutput struct {
 	PeriodEnd      string `json:"period_end"`
 	OpeningBalance int64  `json:"opening_balance"`
 	ClosingBalance int64  `json:"closing_balance"`
+	ExcludedRows   int    `json:"excluded_rows"`
 	Transactions   []struct {
 		PostedAt            string  `json:"posted_at"`
 		Amount              int64   `json:"amount"`
@@ -167,6 +168,7 @@ func ParseWithPassword(ctx context.Context, parsersDir, filePath, bank, password
 		ClosingBalance:  raw.ClosingBalance,
 		TotalIncome:     totalIncome,
 		TotalExpense:    totalExpense,
+		ExcludedRows:    raw.ExcludedRows,
 		Transactions:    txns,
 	}, nil
 }

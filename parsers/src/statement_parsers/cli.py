@@ -23,6 +23,9 @@ def detect_bank(file_path: str, password: str | None = None) -> str:
                 raise ValueError("PDF has no pages")
             first_page_text = (pdf.pages[0].extract_text() or "").lower()
 
+            # Checked first: GoPay rows name the paying bank, so "jago" appears in its text too.
+            if "metode pembayaran" in first_page_text and "id transaksi" in first_page_text:
+                return "gopay"
             if "jago" in first_page_text or "kantong utama" in first_page_text:
                 return "jago"
             if "seabank" in first_page_text or "rekening koran" in first_page_text:
@@ -67,7 +70,7 @@ def main() -> None:
         elif bank == "seabank":
             result = parse_seabank(args.file)
         elif bank == "gopay":
-            result = parse_gopay(args.file)
+            result = parse_gopay(args.file, password)
         elif bank == "saqu":
             result = parse_saqu(args.file, password)
         else:

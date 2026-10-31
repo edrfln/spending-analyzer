@@ -12,6 +12,8 @@ type Querier interface {
 	CountAllTransactions(ctx context.Context) (int64, error)
 	CountImportTransactions(ctx context.Context, importID int64) (int64, error)
 	CountImports(ctx context.Context) (int64, error)
+	// account_id 0 counts every account.
+	CountImportsForAccount(ctx context.Context, accountID int64) (int64, error)
 	CountTransactionsByImport(ctx context.Context, importID int64) (int64, error)
 	CountTransactionsPerImport(ctx context.Context) ([]CountTransactionsPerImportRow, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error)
@@ -57,7 +59,10 @@ type Querier interface {
 	ListCategoryRulesWithDetails(ctx context.Context) ([]ListCategoryRulesWithDetailsRow, error)
 	ListFeeTransactions(ctx context.Context) ([]ListFeeTransactionsRow, error)
 	ListImports(ctx context.Context) ([]Import, error)
+	// account_id 0 means every account. Ties fall back to import time and id so paging stays stable.
 	ListImportsPage(ctx context.Context, arg ListImportsPageParams) ([]Import, error)
+	ListImportsPageByPeriodAsc(ctx context.Context, arg ListImportsPageByPeriodAscParams) ([]Import, error)
+	ListImportsPageByPeriodDesc(ctx context.Context, arg ListImportsPageByPeriodDescParams) ([]Import, error)
 	ListMerchants(ctx context.Context) ([]Merchant, error)
 	ListPlatforms(ctx context.Context) ([]Platform, error)
 	ListTransactionsByAccount(ctx context.Context, accountID int64) ([]Transaction, error)

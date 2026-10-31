@@ -1,16 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Upload, Trash2, AlertTriangle, ChevronRight } from 'lucide-react';
+import { Upload, Trash2, AlertTriangle, ChevronRight, ChevronDown } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
+import { ImportHistoryView } from './ImportHistoryView';
 import { fmtLong, fmtPeriod, haptic } from '../../lib/format';
 
-const IMPORTS_PAGE_SIZE = 50;
+// Statements shown per account before "View all" opens the full history page.
+const LATEST_PER_ACCOUNT = 5;
 const MAX_BATCH_FILES = 100;
 
 // What one upload to POST /api/imports turned out to be.
 type UploadOutcome =
-  | { kind: 'imported'; rows: number; period: string; account: string }
+  | { kind: 'imported'; rows: number; period: string; account: string; excluded: number }
   | { kind: 'duplicate'; period: string }
   | { kind: 'needs_password'; message: string | null }
   | { kind: 'failed'; message: string; network?: boolean };
@@ -41,14 +43,28 @@ const BATCH_STATUS_CLASS: Record<BatchStatus, string> = {
   failed: 'text-neg',
 };
 
+// Rows a parser left out on purpose (GoPay purchases a bank account already has in its statement).
+const excludedNote = (n: number, short = false): string => {
+  if (!n) return '';
+  return short
+    ? `${n} paid from your bank accounts, not imported`
+    : ` ${n} ${n === 1 ? 'row was' : 'rows were'} paid from your bank accounts and already in their statements, so ${n === 1 ? 'it was' : 'they were'} not imported.`;
+};
+
 export const ImportsView: React.FC = () => {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [accounts, setAccounts] = useState<any[]>([]);
-  const [importHistory, setImportHistory] = useState<any[]>([]);
+  // Latest few imports and the full count, per account id.
+  const [accountImports, setAccountImports] = useState<Record<number, { items: any[]; total: number }>>({});
   const [importTotal, setImportTotal] = useState<number>(0);
-  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [expandedAccounts, setExpandedAccounts] = useState<Set<number>>(new Set());
+  const expandedInitialised = useRef<boolean>(false);
+  // Full history page: null = closed, 0 = all accounts, otherwise that account's id.
+  const [historyAccountId, setHistoryAccountId] = useState<number | null>(null);
+  // Bumped after every reload so the open history page refetches too.
+  const [dataVersion, setDataVersion] = useState<number>(0);
   const [uploading, setUploading] = useState<boolean>(false);
 
   // Delete state
@@ -109,61 +125,52 @@ export const ImportsView: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [acctRes, impRes] = await Promise.all([
-        apiClient.GET('/api/accounts'),
-        apiClient.GET('/api/imports', { params: { query: { limit: IMPORTS_PAGE_SIZE, offset: 0 } } }),
-      ]);
-
+      const acctRes = await apiClient.GET('/api/accounts');
+      const accts = Array.isArray(acctRes.data) ? acctRes.data : [];
       if (Array.isArray(acctRes.data)) {
-        setAccounts(acctRes.data);
+        setAccounts(accts);
       }
-      if (impRes.data) {
-        setImportHistory(impRes.data.items);
-        setImportTotal(impRes.data.total);
+
+      const pages = await Promise.all(
+        accts.map((a) =>
+          apiClient.GET('/api/imports', {
+            params: { query: { account_id: a.id, limit: LATEST_PER_ACCOUNT, offset: 0, sort: 'period_desc' } },
+          })
+        )
+      );
+      const next: Record<number, { items: any[]; total: number }> = {};
+      let total = 0;
+      accts.forEach((a, i) => {
+        const data = pages[i].data;
+        if (data) {
+          next[a.id] = { items: data.items, total: data.total };
+          total += data.total;
+        }
+      });
+      setAccountImports(next);
+      setImportTotal(total);
+      setDataVersion((v) => v + 1);
+
+      // Open the first account that has statements so the page doesn't start as a column of
+      // closed rows; after that the user's own open/close choices stand.
+      if (!expandedInitialised.current) {
+        const first = accts.find((a) => (next[a.id]?.total ?? 0) > 0);
+        if (first) setExpandedAccounts(new Set([first.id]));
+        expandedInitialised.current = true;
       }
     } catch (err) {
       console.error('Failed to load accounts or imports', err);
     }
   };
 
-  const loadMore = async () => {
-    setLoadingMore(true);
-    try {
-      const res = await apiClient.GET('/api/imports', {
-        params: { query: { limit: IMPORTS_PAGE_SIZE, offset: importHistory.length } },
-      });
-      if (res.data) {
-        const next = res.data.items;
-        // A page can overlap what is loaded if imports changed meanwhile; keep each id once.
-        setImportHistory((prev) => {
-          const seen = new Set(prev.map((h) => h.id));
-          return [...prev, ...next.filter((h) => !seen.has(h.id))];
-        });
-        setImportTotal(res.data.total);
-      }
-    } catch (err: any) {
-      console.error('Failed to load more imports', err);
-      showToast(`Couldn't load more: ${err.message || 'Network error'}`);
-    } finally {
-      setLoadingMore(false);
-    }
+  const toggleAccount = (id: number) => {
+    setExpandedAccounts((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
-
-  // Group loaded imports under the year their statement period ends, newest year first.
-  const importYearGroups = (() => {
-    const byYear = new Map<string, any[]>();
-    for (const h of importHistory) {
-      const year = (h.period_end || h.imported_at || '').slice(0, 4) || 'Other';
-      if (!byYear.has(year)) byYear.set(year, []);
-      byYear.get(year)!.push(h);
-    }
-    return [...byYear.entries()]
-      .sort(([a], [b]) => b.localeCompare(a))
-      .map(([year, items]) => ({
-        year,
-        items: [...items].sort((x, y) => (y.period_end || '').localeCompare(x.period_end || '')),
-      }));
-  })();
 
   useEffect(() => {
     loadData();
@@ -228,6 +235,7 @@ export const ImportsView: React.FC = () => {
         rows: data.total_rows ?? data.rows_inserted ?? 0,
         period,
         account: data.account_name || data.provider || file.name,
+        excluded: data.excluded_rows ?? 0,
       };
     } catch (err: any) {
       console.error('File upload failed', err);
@@ -262,10 +270,11 @@ export const ImportsView: React.FC = () => {
             : `${file.name} was already imported. Nothing changed.`
         );
       } else {
+        const left = excludedNote(out.excluded);
         showToast(
           out.period
-            ? `Imported ${out.rows} rows from ${out.account}, ${out.period}. Balance check passed.`
-            : `Imported ${out.rows} rows from ${file.name}. Balance check passed.`
+            ? `Imported ${out.rows} rows from ${out.account}, ${out.period}. Balance check passed.${left}`
+            : `Imported ${out.rows} rows from ${file.name}. Balance check passed.${left}`
         );
       }
 
@@ -320,7 +329,7 @@ export const ImportsView: React.FC = () => {
           if (usedPassword) batchPassword.current = usedPassword;
           updateBatchItem(index, {
             status: 'imported',
-            detail: [out.period, `${out.rows} rows`].filter(Boolean).join(' · '),
+            detail: [out.period, `${out.rows} rows`, excludedNote(out.excluded, true)].filter(Boolean).join(' · '),
           });
         }
         setBatchProgress({ done: position + 1, total: indices.length });
@@ -408,6 +417,16 @@ export const ImportsView: React.FC = () => {
 
   return (
     <section className="page animate-in fade-in duration-150">
+      {historyAccountId !== null ? (
+        <ImportHistoryView
+          accounts={accounts}
+          initialAccountId={historyAccountId || null}
+          dataVersion={dataVersion}
+          onBack={() => setHistoryAccountId(null)}
+          onDelete={setDeleteTarget}
+        />
+      ) : (
+      <>
       <header className="sticky top-0 z-30 bg-paper pt-[calc(10px+var(--safe-t))] px-4 pb-2.5 flex items-center min-h-[56px]">
         <h1 className="font-display font-bold text-2xl tracking-tight m-0 text-ink">Imports</h1>
       </header>
@@ -434,7 +453,7 @@ export const ImportsView: React.FC = () => {
           className="sr-only"
         />
         <p className="text-center text-ink-2 text-sm mt-2 mb-6">
-          Blu CSV, or a Jago, SeaBank or Bank Saqu PDF. Select several files to import them in one go.
+          Blu CSV, or a Jago, SeaBank, Bank Saqu or GoPay PDF. Select several files to import them in one go.
         </p>
       </div>
 
@@ -477,74 +496,122 @@ export const ImportsView: React.FC = () => {
         })}
       </ul>
 
-      {/* Import history */}
+      {/* Import history, one accordion per account */}
       <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">
         Imports{importTotal > 0 ? ` · ${importTotal}` : ''}
       </h2>
-      {importHistory.length === 0 ? (
+      {importTotal === 0 ? (
         <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
           <li className="p-6 text-center text-sm text-ink-2">No statements imported yet.</li>
         </ul>
       ) : (
-        importYearGroups.map((group) => (
-          <div key={group.year} className="mb-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-2 px-4 mb-1.5">
-              {group.year}
-            </h3>
-            <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
-              {group.items.map((h) => (
-                <li
-                  key={h.id}
-                  className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
+        accounts
+          .filter((a) => (accountImports[a.id]?.total ?? 0) > 0)
+          .map((a) => {
+            const { items, total } = accountImports[a.id];
+            const open = expandedAccounts.has(a.id);
+            const latest = items[0];
+            return (
+              <div
+                key={a.id}
+                className="mb-3 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={`account-imports-${a.id}`}
+                  onClick={() => {
+                    haptic();
+                    toggleAccount(a.id);
+                  }}
+                  className="w-full min-h-[60px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-press active:bg-press transition-colors"
                 >
-                  <div className="min-w-0 flex-1 pr-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-ink truncate text-sm">
-                        {h.account_name || h.provider || `Account ${h.account_id}`}
-                      </span>
-                      <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
-                        Passed
-                      </span>
-                    </div>
-                    {h.period_start && h.period_end && (
-                      <div className="text-sm text-ink mt-0.5">{fmtPeriod(h.period_start, h.period_end)}</div>
-                    )}
-                    <div className="text-[13px] text-ink-2 mt-0.5">
-                      Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
-                    </div>
-                  </div>
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-ink text-sm truncate">{a.name}</span>
+                    <span className="block text-[13px] text-ink-2 mt-0.5">
+                      {total} {total === 1 ? 'statement' : 'statements'}
+                      {latest?.period_start && latest?.period_end && (
+                        <> · latest {fmtPeriod(latest.period_start, latest.period_end)}</>
+                      )}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-5 h-5 shrink-0 text-ink-2 stroke-[2] transition-transform ${open ? 'rotate-180' : ''}`}
+                  />
+                </button>
 
-                  {/* Delete single button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptic();
-                      setDeleteTarget(h);
-                    }}
-                    className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
-                    aria-label={`Delete statement for ${h.account_name || h.provider || 'account'}`}
-                  >
-                    <Trash2 className="w-4 h-4 stroke-[2]" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))
+                {open && (
+                  <div id={`account-imports-${a.id}`} className="border-t border-line">
+                    <ul className="list-none m-0 p-0">
+                      {items.map((h) => (
+                        <li
+                          key={h.id}
+                          className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
+                        >
+                          <div className="min-w-0 flex-1 pr-2">
+                            <div className="flex items-center gap-2">
+                              {h.period_start && h.period_end ? (
+                                <span className="font-semibold text-ink text-sm">
+                                  {fmtPeriod(h.period_start, h.period_end)}
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-ink text-sm">Unknown period</span>
+                              )}
+                              <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
+                                Passed
+                              </span>
+                            </div>
+                            <div className="text-[13px] text-ink-2 mt-0.5">
+                              Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
+                            </div>
+                          </div>
+
+                          {/* Delete single button */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic();
+                              setDeleteTarget(h);
+                            }}
+                            className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
+                            aria-label={`Delete statement for ${a.name}`}
+                          >
+                            <Trash2 className="w-4 h-4 stroke-[2]" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {total > items.length && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic();
+                          setHistoryAccountId(a.id);
+                        }}
+                        className="w-full min-h-[48px] px-4 border-t border-line flex items-center justify-between text-sm font-semibold text-ink hover:bg-press active:bg-press transition-colors"
+                      >
+                        <span>View all {total} statements</span>
+                        <ChevronRight className="w-4 h-4 text-ink-2 stroke-[2]" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
       )}
 
-      {importHistory.length < importTotal && (
-        <div className="px-4 mt-2">
+      {importTotal > 0 && (
+        <div className="px-4">
           <button
             type="button"
-            disabled={loadingMore}
             onClick={() => {
               haptic();
-              loadMore();
+              setHistoryAccountId(0);
             }}
-            className="w-full min-h-[48px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press active:bg-press transition-colors disabled:opacity-50"
+            className="w-full min-h-[48px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press active:bg-press transition-colors"
           >
-            {loadingMore ? 'Loading...' : `Show more (${importTotal - importHistory.length} more)`}
+            Open full history table
           </button>
         </div>
       )}
@@ -564,6 +631,9 @@ export const ImportsView: React.FC = () => {
             <span>Clear all imported data</span>
           </button>
         </div>
+      )}
+
+      </>
       )}
 
       {/* Delete Single Confirmation Sheet */}
