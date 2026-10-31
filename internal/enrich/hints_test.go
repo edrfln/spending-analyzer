@@ -182,6 +182,8 @@ func TestPipeline_GoPayLaterRepaymentIsSetAside(t *testing.T) {
 		"Pembayaran dengan Jago ID# 1 (0P0a4y - GoPay Later)",
 		"Pembayaran dengan Jago ID# 2 (GPoaByills - GoPay Later #1- GOBILLS)",
 		"Apotek Contoh [Later]",
+		"GoTagihan", // the same repayment as the GoPay statement lists it
+		"Pembayaran dengan Jago ID# 3 (0P0a4y - GoBills - GoPay #1 1726868228- 228750-GOBILLS)",
 	}
 	for i, d := range descs {
 		if _, err := q.InsertTransaction(ctx, sqlc.InsertTransactionParams{
