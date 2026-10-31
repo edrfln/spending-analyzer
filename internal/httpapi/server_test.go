@@ -406,10 +406,12 @@ func TestGetApiImports_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	assert.Contains(t, res.Header.Get("Content-Type"), "application/json")
 
-	var history []gen.ImportHistoryItem
-	err = json.NewDecoder(res.Body).Decode(&history)
+	var list gen.ImportListResponse
+	err = json.NewDecoder(res.Body).Decode(&list)
 	require.NoError(t, err)
+	history := list.Items
 
+	assert.Equal(t, 1, list.Total)
 	require.Len(t, history, 1)
 	assert.Equal(t, int64(1), history[0].AccountId)
 	assert.NotEmpty(t, history[0].FileHash)

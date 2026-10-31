@@ -295,6 +295,11 @@ export interface components {
             added_rows: number;
             skipped_rows: number;
         };
+        ImportListResponse: {
+            items: components["schemas"]["ImportHistoryItem"][];
+            /** @description Number of imports across all pages */
+            total: number;
+        };
         ImportHistoryItem: {
             /** Format: int64 */
             id: number;
@@ -576,13 +581,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Import history records */
+            /** @description One page of import history records, newest first, with the total number of imports */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportHistoryItem"][];
+                    "application/json": components["schemas"]["ImportListResponse"];
                 };
             };
             /** @description Internal server error */

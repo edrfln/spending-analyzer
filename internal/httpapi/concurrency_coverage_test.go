@@ -206,9 +206,10 @@ func TestChallenger_ImportsQueryParamsBoundaries(t *testing.T) {
 		rig.router.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-		var items []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&items))
-		assert.Len(t, items, totalSeeded)
+		var list gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&list))
+		assert.Len(t, list.Items, totalSeeded)
+		assert.Equal(t, totalSeeded, list.Total)
 	})
 
 	for _, query := range []string{"limit=0", "limit=-10", "limit=1001", "offset=-1"} {
@@ -221,29 +222,28 @@ func TestChallenger_ImportsQueryParamsBoundaries(t *testing.T) {
 		})
 	}
 
-	t.Run("offset > total returns empty array [] (not null)", func(t *testing.T) {
+	t.Run("offset > total returns empty items [] (not null) and the real total", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/imports?offset=100&limit=10", nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-		rawBody := strings.TrimSpace(rec.Body.String())
-		assert.Equal(t, "[]", rawBody, "Body must serialize as [] and not null")
+		assert.Contains(t, rec.Body.String(), `"items":[]`, "items must serialize as [] and not null")
 
-		var items []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&items))
-		assert.Empty(t, items)
-		assert.NotNil(t, items)
+		var list gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&list))
+		assert.Empty(t, list.Items)
+		assert.NotNil(t, list.Items)
+		assert.Equal(t, totalSeeded, list.Total)
 	})
 
-	t.Run("offset == total returns empty array []", func(t *testing.T) {
+	t.Run("offset == total returns empty items []", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/imports?offset=%d&limit=10", totalSeeded), nil)
 		rec := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-		rawBody := strings.TrimSpace(rec.Body.String())
-		assert.Equal(t, "[]", rawBody, "Body must serialize as [] and not null when offset == total")
+		assert.Contains(t, rec.Body.String(), `"items":[]`, "items must serialize as [] and not null when offset == total")
 	})
 
 	t.Run("Pagination slicing across pages", func(t *testing.T) {
@@ -251,24 +251,27 @@ func TestChallenger_ImportsQueryParamsBoundaries(t *testing.T) {
 		req1 := httptest.NewRequest(http.MethodGet, "/api/imports?limit=2&offset=0", nil)
 		rec1 := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec1, req1)
-		var page1 []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec1.Result().Body).Decode(&page1))
+		var page1Resp gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec1.Result().Body).Decode(&page1Resp))
+		page1 := page1Resp.Items
 		assert.Len(t, page1, 2)
 
 		// Page 2: limit=2, offset=2 -> items 2, 3
 		req2 := httptest.NewRequest(http.MethodGet, "/api/imports?limit=2&offset=2", nil)
 		rec2 := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec2, req2)
-		var page2 []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec2.Result().Body).Decode(&page2))
+		var page2Resp gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec2.Result().Body).Decode(&page2Resp))
+		page2 := page2Resp.Items
 		assert.Len(t, page2, 2)
 
 		// Page 3: limit=2, offset=4 -> item 4 (last item)
 		req3 := httptest.NewRequest(http.MethodGet, "/api/imports?limit=2&offset=4", nil)
 		rec3 := httptest.NewRecorder()
 		rig.router.ServeHTTP(rec3, req3)
-		var page3 []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(rec3.Result().Body).Decode(&page3))
+		var page3Resp gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec3.Result().Body).Decode(&page3Resp))
+		page3 := page3Resp.Items
 		assert.Len(t, page3, 1)
 
 		// Ensure no item duplication across pages
@@ -291,8 +294,9 @@ func TestChallenger_ImportsQueryParamsBoundaries(t *testing.T) {
 		reqExceed := httptest.NewRequest(http.MethodGet, "/api/imports?limit=10&offset=3", nil)
 		recExceed := httptest.NewRecorder()
 		rig.router.ServeHTTP(recExceed, reqExceed)
-		var pageExceed []gen.ImportHistoryItem
-		require.NoError(t, json.NewDecoder(recExceed.Result().Body).Decode(&pageExceed))
+		var pageExceedResp gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(recExceed.Result().Body).Decode(&pageExceedResp))
+		pageExceed := pageExceedResp.Items
 		assert.Len(t, pageExceed, 2, "Should return remaining 2 items when offset+limit > total")
 	})
 }
@@ -362,13 +366,13 @@ func TestChallenger_ConcurrencyStress(t *testing.T) {
 						errCh <- fmt.Errorf("worker %d iter %d /api/imports failed: status %d", id, iter, rec.Result().StatusCode)
 						return
 					}
-					var imps []gen.ImportHistoryItem
-					if err := json.NewDecoder(rec.Result().Body).Decode(&imps); err != nil {
+					var impList gen.ImportListResponse
+					if err := json.NewDecoder(rec.Result().Body).Decode(&impList); err != nil {
 						errCh <- fmt.Errorf("worker %d iter %d /api/imports decode error: %w", id, iter, err)
 						return
 					}
-					if len(imps) != 3 {
-						errCh <- fmt.Errorf("worker %d iter %d /api/imports unexpected len: %d", id, iter, len(imps))
+					if len(impList.Items) != 3 {
+						errCh <- fmt.Errorf("worker %d iter %d /api/imports unexpected len: %d", id, iter, len(impList.Items))
 						return
 					}
 				}
@@ -403,4 +407,53 @@ func TestChallenger_ConcurrencyStress(t *testing.T) {
 	for err := range errCh {
 		t.Errorf("concurrency stress failure: %v", err)
 	}
+}
+
+// TestImportsListPastDefaultPageSize guards the history cap: with more imports than one
+// default page, the first page is full and total still reports every import, so clients
+// can page through the rest and show an accurate count.
+func TestImportsListPastDefaultPageSize(t *testing.T) {
+	rig := setupTestRig(t)
+	ctx := context.Background()
+
+	const totalSeeded = 120
+	for i := 1; i <= totalSeeded; i++ {
+		_, err := rig.store.Queries().CreateImport(ctx, sqlc.CreateImportParams{
+			AccountID:      1,
+			FileHash:       fmt.Sprintf("bulk_hash_%04d", i),
+			PeriodStart:    sql.NullString{String: "2025-01-01", Valid: true},
+			PeriodEnd:      sql.NullString{String: "2025-01-31", Valid: true},
+			OpeningBalance: int64(1000 * i),
+			ClosingBalance: int64(2000 * i),
+		})
+		require.NoError(t, err)
+	}
+
+	get := func(query string) gen.ImportListResponse {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/imports"+query, nil)
+		rec := httptest.NewRecorder()
+		rig.router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Result().StatusCode)
+		var list gen.ImportListResponse
+		require.NoError(t, json.NewDecoder(rec.Result().Body).Decode(&list))
+		return list
+	}
+
+	first := get("")
+	assert.Len(t, first.Items, 50)
+	assert.Equal(t, totalSeeded, first.Total)
+
+	tail := get("?limit=50&offset=100")
+	assert.Len(t, tail.Items, 20)
+	assert.Equal(t, totalSeeded, tail.Total)
+
+	seen := map[int64]bool{}
+	for _, off := range []string{"0", "50", "100"} {
+		for _, it := range get("?limit=50&offset=" + off).Items {
+			assert.False(t, seen[it.Id], "duplicate import across pages")
+			seen[it.Id] = true
+		}
+	}
+	assert.Len(t, seen, totalSeeded)
 }

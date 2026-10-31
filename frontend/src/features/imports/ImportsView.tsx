@@ -5,12 +5,16 @@ import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
 import { fmtLong, fmtPeriod, haptic } from '../../lib/format';
 
+const IMPORTS_PAGE_SIZE = 50;
+
 export const ImportsView: React.FC = () => {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [accounts, setAccounts] = useState<any[]>([]);
   const [importHistory, setImportHistory] = useState<any[]>([]);
+  const [importTotal, setImportTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
 
   // Delete state
@@ -65,19 +69,59 @@ export const ImportsView: React.FC = () => {
     try {
       const [acctRes, impRes] = await Promise.all([
         apiClient.GET('/api/accounts'),
-        apiClient.GET('/api/imports'),
+        apiClient.GET('/api/imports', { params: { query: { limit: IMPORTS_PAGE_SIZE, offset: 0 } } }),
       ]);
 
       if (Array.isArray(acctRes.data)) {
         setAccounts(acctRes.data);
       }
-      if (Array.isArray(impRes.data)) {
-        setImportHistory(impRes.data);
+      if (impRes.data) {
+        setImportHistory(impRes.data.items);
+        setImportTotal(impRes.data.total);
       }
     } catch (err) {
       console.error('Failed to load accounts or imports', err);
     }
   };
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const res = await apiClient.GET('/api/imports', {
+        params: { query: { limit: IMPORTS_PAGE_SIZE, offset: importHistory.length } },
+      });
+      if (res.data) {
+        const next = res.data.items;
+        // A page can overlap what is loaded if imports changed meanwhile; keep each id once.
+        setImportHistory((prev) => {
+          const seen = new Set(prev.map((h) => h.id));
+          return [...prev, ...next.filter((h) => !seen.has(h.id))];
+        });
+        setImportTotal(res.data.total);
+      }
+    } catch (err: any) {
+      console.error('Failed to load more imports', err);
+      showToast(`Couldn't load more: ${err.message || 'Network error'}`);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // Group loaded imports under the year their statement period ends, newest year first.
+  const importYearGroups = (() => {
+    const byYear = new Map<string, any[]>();
+    for (const h of importHistory) {
+      const year = (h.period_end || h.imported_at || '').slice(0, 4) || 'Other';
+      if (!byYear.has(year)) byYear.set(year, []);
+      byYear.get(year)!.push(h);
+    }
+    return [...byYear.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([year, items]) => ({
+        year,
+        items: [...items].sort((x, y) => (y.period_end || '').localeCompare(x.period_end || '')),
+      }));
+  })();
 
   useEffect(() => {
     loadData();
@@ -276,53 +320,80 @@ export const ImportsView: React.FC = () => {
         })}
       </ul>
 
-      {/* Recent Imports */}
-      <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">Recent imports</h2>
-      <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
-        {importHistory.length === 0 ? (
+      {/* Import history */}
+      <h2 className="font-display font-bold text-lg text-ink px-4 mt-8 mb-2">
+        Imports{importTotal > 0 ? ` · ${importTotal}` : ''}
+      </h2>
+      {importHistory.length === 0 ? (
+        <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
           <li className="p-6 text-center text-sm text-ink-2">No statements imported yet.</li>
-        ) : (
-          importHistory.map((h) => (
-            <li
-              key={h.id}
-              className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
-            >
-              <div className="min-w-0 flex-1 pr-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-ink truncate text-sm">
-                    {h.account_name || h.provider || `Account ${h.account_id}`}
-                  </span>
-                  <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
-                    Passed
-                  </span>
-                </div>
-                {h.period_start && h.period_end && (
-                  <div className="text-sm text-ink mt-0.5">{fmtPeriod(h.period_start, h.period_end)}</div>
-                )}
-                <div className="text-[13px] text-ink-2 mt-0.5">
-                  Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
-                </div>
-              </div>
+        </ul>
+      ) : (
+        importYearGroups.map((group) => (
+          <div key={group.year} className="mb-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-2 px-4 mb-1.5">
+              {group.year}
+            </h3>
+            <ul className="list-none m-0 p-0 bg-sheet border-y border-line md:border md:rounded-2xl md:mx-4 overflow-hidden">
+              {group.items.map((h) => (
+                <li
+                  key={h.id}
+                  className="p-3 px-4 flex items-center justify-between border-t border-line first:border-t-0 min-h-[64px]"
+                >
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-ink truncate text-sm">
+                        {h.account_name || h.provider || `Account ${h.account_id}`}
+                      </span>
+                      <span className="text-xs font-semibold text-pos px-1.5 py-0.5 rounded bg-pos/10">
+                        Passed
+                      </span>
+                    </div>
+                    {h.period_start && h.period_end && (
+                      <div className="text-sm text-ink mt-0.5">{fmtPeriod(h.period_start, h.period_end)}</div>
+                    )}
+                    <div className="text-[13px] text-ink-2 mt-0.5">
+                      Imported {fmtLong(h.imported_at)} · {h.total_rows || 0} rows
+                    </div>
+                  </div>
 
-              {/* Delete single button */}
-              <button
-                type="button"
-                onClick={() => {
-                  haptic();
-                  setDeleteTarget(h);
-                }}
-                className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
-                aria-label={`Delete statement for ${h.account_name || h.provider || 'account'}`}
-              >
-                <Trash2 className="w-4 h-4 stroke-[2]" />
-              </button>
-            </li>
-          ))
-        )}
-      </ul>
+                  {/* Delete single button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic();
+                      setDeleteTarget(h);
+                    }}
+                    className="w-11 h-11 rounded-xl flex items-center justify-center text-ink-2 hover:text-neg hover:bg-press active:bg-press transition-colors shrink-0"
+                    aria-label={`Delete statement for ${h.account_name || h.provider || 'account'}`}
+                  >
+                    <Trash2 className="w-4 h-4 stroke-[2]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+
+      {importHistory.length < importTotal && (
+        <div className="px-4 mt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => {
+              haptic();
+              loadMore();
+            }}
+            className="w-full min-h-[48px] rounded-xl border border-line bg-sheet text-ink font-semibold text-sm hover:bg-press active:bg-press transition-colors disabled:opacity-50"
+          >
+            {loadingMore ? 'Loading...' : `Show more (${importTotal - importHistory.length} more)`}
+          </button>
+        </div>
+      )}
 
       {/* Clear All Data Button */}
-      {importHistory.length > 0 && (
+      {importTotal > 0 && (
         <div className="px-4 mt-8 mb-8">
           <button
             type="button"
@@ -397,7 +468,7 @@ export const ImportsView: React.FC = () => {
           <div className="flex items-start gap-3 p-3.5 rounded-xl bg-neg/10 text-neg mb-4">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="text-sm">
-              This will permanently delete <strong>all {importHistory.length} imported statements</strong>{' '}
+              This will permanently delete <strong>all {importTotal} imported statements</strong>{' '}
               and all associated transactions.
             </div>
           </div>
