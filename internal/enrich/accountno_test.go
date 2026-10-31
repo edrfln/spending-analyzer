@@ -11,17 +11,17 @@ import (
 // Jago "Transfer Keluar" rows carry no recipient name, only the destination bank and
 // account number, so an own-account transfer is recognised by the number alone.
 func TestDetectSelfTransfer_ByAccountNumber(t *testing.T) {
-	blu := sqlc.Account{ID: 1, Provider: "blu", Name: "Blu (BCA Digital)", AccountNo: "003112568076", IsOwn: 1, Tracked: 1}
+	blu := sqlc.Account{ID: 1, Provider: "blu", Name: "Blu (BCA Digital)", AccountNo: "001234567890", IsOwn: 1, Tracked: 1}
 	jago := sqlc.Account{ID: 2, Provider: "jago", Name: "Jago · Kantong Utama", IsOwn: 1, Tracked: 1}
 	bca := sqlc.Account{ID: 6, Provider: "bca", Name: "BCA", IsOwn: 1}
 	own := []sqlc.Account{blu, jago, bca}
 
 	txn := sqlc.Transaction{
 		AccountID:           jago.ID,
-		AmountMinor:         -124500000,
-		RawDescription:      "Transfer Keluar ID# 261007JAGBIDJA00138800",
+		AmountMinor:         -50000000,
+		RawDescription:      "Transfer Keluar ID# 261001JAGBIDJA00000001",
 		CounterpartyBank:    "BCA Digital",
-		CounterpartyAccount: "0031 1256-8076",
+		CounterpartyAccount: "0012 3456-7890",
 	}
 
 	info := DetectSelfTransfer(txn, jago, []string{"SOMEONE ELSE"}, own)
@@ -41,7 +41,7 @@ func TestDetectSelfTransfer_ByAccountNumber(t *testing.T) {
 
 	// A different number at the same bank is a transfer to someone else.
 	other := txn
-	other.CounterpartyAccount = "003199999999"
+	other.CounterpartyAccount = "001299999999"
 	if DetectSelfTransfer(other, jago, []string{"SOMEONE ELSE"}, own).IsSelfTransfer {
 		t.Error("expected a different BCA Digital account to stay a transfer to someone else")
 	}
@@ -52,7 +52,7 @@ func TestPipeline_TransferToOwnAccountNumberIsNotSpending(t *testing.T) {
 	st := setupTestStore(t)
 	q := st.Queries()
 
-	if _, err := st.DB().Exec("UPDATE accounts SET account_no = '003112568076' WHERE provider = 'blu'"); err != nil {
+	if _, err := st.DB().Exec("UPDATE accounts SET account_no = '001234567890' WHERE provider = 'blu'"); err != nil {
 		t.Fatalf("setting blu account number: %v", err)
 	}
 	jago, err := q.GetAccountByProvider(ctx, "jago")
@@ -67,10 +67,10 @@ func TestPipeline_TransferToOwnAccountNumberIsNotSpending(t *testing.T) {
 		AccountID:           jago.ID,
 		ImportID:            imp.ID,
 		PostedAt:            "2026-10-07T09:00:00+07:00",
-		AmountMinor:         -124500000,
-		RawDescription:      "Transfer Keluar ID# 261007JAGBIDJA00138800",
+		AmountMinor:         -50000000,
+		RawDescription:      "Transfer Keluar ID# 261001JAGBIDJA00000001",
 		CounterpartyBank:    "BCA Digital",
-		CounterpartyAccount: "003112568076",
+		CounterpartyAccount: "001234567890",
 		RowHash:             "accountno-test-1",
 	}); err != nil {
 		t.Fatalf("inserting transaction: %v", err)

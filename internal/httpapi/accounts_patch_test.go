@@ -57,14 +57,14 @@ func TestAccounts_PatchAccountNumber(t *testing.T) {
 	rig := setupTestRig(t)
 	blu := listAccounts(t, rig)["blu"]
 
-	rec := patchAccount(t, rig, blu.Id, "0031 1256-8076")
+	rec := patchAccount(t, rig, blu.Id, "0012 3456-7890")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var updated gen.Account
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&updated))
-	assert.Equal(t, "003112568076", updated.AccountNo)
+	assert.Equal(t, "001234567890", updated.AccountNo)
 
 	importBluFixture(t, rig)
-	assert.Equal(t, "003112568076", listAccounts(t, rig)["blu"].AccountNo, "an import must not overwrite a number the user set")
+	assert.Equal(t, "001234567890", listAccounts(t, rig)["blu"].AccountNo, "an import must not overwrite a number the user set")
 
 	rec = patchAccount(t, rig, blu.Id, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -77,5 +77,5 @@ func TestAccounts_PatchAccountNumber_Errors(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, patchAccount(t, rig, blu.Id, "12-34").Code, "too few digits")
 	assert.Equal(t, http.StatusBadRequest, patchAccount(t, rig, blu.Id, "123456789012345678901").Code, "too many digits")
-	assert.Equal(t, http.StatusNotFound, patchAccount(t, rig, 9999, "003112568076").Code)
+	assert.Equal(t, http.StatusNotFound, patchAccount(t, rig, 9999, "001234567890").Code)
 }
