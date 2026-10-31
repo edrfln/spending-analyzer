@@ -94,64 +94,31 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
                 continue
 
             lines = cluster_words_into_lines(words, y_tolerance=3.5)
-            current_txn: dict[str, Any] | None = None
-            # Set once the transaction table is over: the deposit-interest summary and the
-            # terms that follow it carry numbers ("TOTAL BUNGA: 0") that are not transactions.
-            table_ended = False
 
-            def flush_txn():
-                nonlocal current_txn, row_counter
-                if not current_txn:
-                    return
-
-                if current_txn.get("amount") is not None and current_txn.get("balance") is not None:
-                    row_counter += 1
-                    desc = " ".join(current_txn["description_words"]).strip()
-                    amt = current_txn["amount"]
-                    bal = current_txn["balance"]
-
-                    counterparty_name = None
-                    counterparty_bank = None
-                    counterparty_account = None
-
-                    # Check for bank/account in description
-                    bank_match = re.search(r"(BCA Digital|SeaBank|Jago|BCA|Mandiri|BRI|BNI|GoPay|ShopeePay|SpayLater|Indodana)\s*(\d+)?", desc, re.IGNORECASE)
-                    if bank_match:
-                        counterparty_bank = bank_match.group(1)
-                        if bank_match.group(2):
-                            counterparty_account = bank_match.group(2)
-
-                    t = Transaction(
-                        posted_at=current_txn["posted_at"],
-                        amount=amt,
-                        balance=bal,
-                        description=desc,
-                        counterparty_name=counterparty_name,
-                        counterparty_bank=counterparty_bank,
-                        counterparty_account=counterparty_account,
-                        ref=current_txn.get("ref"),
-                        type="expense" if amt < 0 else "income",
-                    )
-                    transactions.append(t)
-                    raw_rows_for_balance.append({
-                        "amount": amt,
-                        "balance": bal,
-                        "page": current_txn["page"],
-                        "row": row_counter,
-                    })
-
-                current_txn = None
+            # A transaction is a block of text around its date line: a title above it (the
+            # merchant or sender), the date line itself with the amounts, and a subtitle below
+            # (the kind of transaction, or a bank and account number). So a text line belongs
+            # to the nearest date line, not to the one before it.
+            anchors: list[dict[str, Any]] = []
+            text_lines: list[tuple[float, list[dict[str, Any]]]] = []
+            # The account summary above the table also has dates and text; only the lines after
+            # the "TANGGAL ... SALDO AKHIR" column header belong to transactions.
+            table_started = False
 
             for line in lines:
                 line_text = " ".join(w["text"] for w in line)
+                lower = line_text.lower()
 
-                if any(marker in line_text.lower() for marker in END_OF_TABLE_MARKERS):
-                    flush_txn()
-                    table_ended = True
-                if table_ended:
+                # The deposit-interest summary and the terms follow the table; their numbers
+                # ("TOTAL BUNGA: 0") are not transactions.
+                if any(marker in lower for marker in END_OF_TABLE_MARKERS):
+                    break
+
+                if "tanggal" in lower and "saldo akhir" in lower:
+                    table_started = True
                     continue
 
-                if any(hdr in line_text.lower() for hdr in ["saldo awal", "saldo akhir", "transaksi masuk", "transaksi keluar", "rekening koran", "halaman", "page"]):
+                if any(hdr in lower for hdr in ["saldo awal", "saldo akhir", "transaksi masuk", "transaksi keluar", "rekening koran", "halaman", "page"]):
                     if not opening_balance_found:
                         sa_m = re.search(r"Saldo\s*Awal\s*[:]?\s*([0-9.,+\-]+)", line_text, re.IGNORECASE)
                         if sa_m:
@@ -164,53 +131,75 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
                             closing_balance_found = True
                     continue
 
-                first_word = line[0]
-                first_col = match_column(float(first_word["x0"]), float(first_word["x1"]), SEABANK_COLUMNS)
+                if not table_started:
+                    continue
+
+                top = min(float(w["top"]) for w in line)
+                first_col = match_column(float(line[0]["x0"]), float(line[0]["x1"]), SEABANK_COLUMNS)
                 date_match = DATE_SEABANK_PATTERN.match(line_text)
 
                 if first_col == "date" and date_match:
-                    flush_txn()
+                    anchors.append({"top": top, "line": line, "date": date_match, "extra": []})
+                elif first_col == "description":
+                    text_lines.append((top, line))
 
-                    day = int(date_match.group(1))
-                    month = parse_month(date_match.group(2))
-                    dt = datetime(statement_year, month, day, 0, 0, 0, tzinfo=WIB)
+            for top, line in text_lines:
+                if anchors:
+                    min(anchors, key=lambda a: abs(a["top"] - top))["extra"].append((top, line))
 
-                    current_txn = {
-                        "posted_at": format_wib(dt),
-                        "description_words": [],
-                        "amount": None,
-                        "balance": None,
-                        "page": page_idx,
-                        "ref": None,
-                    }
+            for anchor in anchors:
+                date_match = anchor["date"]
+                dt = datetime(statement_year, parse_month(date_match.group(2)), int(date_match.group(1)), 0, 0, 0, tzinfo=WIB)
 
-                if current_txn is not None:
-                    for w in line:
-                        col = match_column(float(w["x0"]), float(w["x1"]), SEABANK_COLUMNS)
-                        text = w["text"]
-
-                        if col == "description":
-                            current_txn["description_words"].append(text)
-                        elif col == "keluar":
-                            try:
-                                amt = parse_amount(text)
-                                if amt > 0:
-                                    amt = -amt
-                                current_txn["amount"] = amt
-                            except Exception:
-                                pass
+                amount: int | None = None
+                balance: int | None = None
+                for w in anchor["line"]:
+                    col = match_column(float(w["x0"]), float(w["x1"]), SEABANK_COLUMNS)
+                    try:
+                        if col == "keluar":
+                            amount = -abs(parse_amount(w["text"]))
                         elif col == "masuk":
-                            try:
-                                current_txn["amount"] = abs(parse_amount(text))
-                            except Exception:
-                                pass
+                            amount = abs(parse_amount(w["text"]))
                         elif col == "saldo":
-                            try:
-                                current_txn["balance"] = parse_amount(text)
-                            except Exception:
-                                pass
+                            balance = parse_amount(w["text"])
+                    except Exception:
+                        pass
+                if amount is None or balance is None:
+                    continue
 
-            flush_txn()
+                block = sorted([(anchor["top"], anchor["line"])] + anchor["extra"], key=lambda item: item[0])
+                desc_parts = []
+                for _, block_line in block:
+                    desc_parts.extend(
+                        w["text"] for w in block_line
+                        if match_column(float(w["x0"]), float(w["x1"]), SEABANK_COLUMNS) == "description"
+                    )
+                desc = " ".join(desc_parts).strip()
+
+                counterparty_bank = None
+                counterparty_account = None
+                bank_match = re.search(r"(BCA Digital|SeaBank|Jago|BCA|Mandiri|BRI|BNI|GoPay|ShopeePay|SpayLater|Indodana)\s*(\d+)?", desc, re.IGNORECASE)
+                if bank_match:
+                    counterparty_bank = bank_match.group(1)
+                    if bank_match.group(2):
+                        counterparty_account = bank_match.group(2)
+
+                row_counter += 1
+                transactions.append(Transaction(
+                    posted_at=format_wib(dt),
+                    amount=amount,
+                    balance=balance,
+                    description=desc,
+                    counterparty_bank=counterparty_bank,
+                    counterparty_account=counterparty_account,
+                    type="expense" if amount < 0 else "income",
+                ))
+                raw_rows_for_balance.append({
+                    "amount": amount,
+                    "balance": balance,
+                    "page": page_idx,
+                    "row": row_counter,
+                })
 
     # Mandatory running balance check
     check_running_balance(
