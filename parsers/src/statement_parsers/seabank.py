@@ -17,6 +17,9 @@ SEABANK_COLUMNS = {
     "saldo": (490.0, 585.0),
 }
 
+# Text that ends the transaction table on a page; everything after it is not a transaction.
+END_OF_TABLE_MARKERS = ("deposito - rincian", "total bunga", "ketentuan umum")
+
 DATE_SEABANK_PATTERN = re.compile(r"^(\d{1,2})\s+([A-Za-z]{3})")
 PERIOD_PATTERN = re.compile(r"(\d{1,2}\s+[A-Za-z]{3,}\s+\d{4})\s*(?:sampai|-|to)\s*(\d{1,2}\s+[A-Za-z]{3,}\s+\d{4})", re.IGNORECASE)
 
@@ -92,6 +95,9 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
 
             lines = cluster_words_into_lines(words, y_tolerance=3.5)
             current_txn: dict[str, Any] | None = None
+            # Set once the transaction table is over: the deposit-interest summary and the
+            # terms that follow it carry numbers ("TOTAL BUNGA: 0") that are not transactions.
+            table_ended = False
 
             def flush_txn():
                 nonlocal current_txn, row_counter
@@ -138,6 +144,12 @@ def parse_seabank(pdf_path: str) -> StatementOutput:
 
             for line in lines:
                 line_text = " ".join(w["text"] for w in line)
+
+                if any(marker in line_text.lower() for marker in END_OF_TABLE_MARKERS):
+                    flush_txn()
+                    table_ended = True
+                if table_ended:
+                    continue
 
                 if any(hdr in line_text.lower() for hdr in ["saldo awal", "saldo akhir", "transaksi masuk", "transaksi keluar", "rekening koran", "halaman", "page"]):
                     if not opening_balance_found:
