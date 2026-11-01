@@ -9,6 +9,7 @@ from statement_parsers.jago import parse_jago
 from statement_parsers.seabank import parse_seabank
 from statement_parsers.gopay import parse_gopay
 from statement_parsers.saqu import parse_saqu
+from statement_parsers.bca import parse_bca
 
 # Password for encrypted statements, passed by environment so it never shows in the
 # process list.
@@ -26,6 +27,10 @@ def detect_bank(file_path: str, password: str | None = None) -> str:
             # Checked first: GoPay rows name the paying bank, so "jago" appears in its text too.
             if "metode pembayaran" in first_page_text and "id transaksi" in first_page_text:
                 return "gopay"
+            # Checked before Jago: a BCA row can name a Jago account. The table header
+            # "TANGGAL KETERANGAN CBG MUTASI SALDO" is BCA's own.
+            if "keterangan" in first_page_text and "cbg" in first_page_text and "mutasi" in first_page_text:
+                return "bca"
             if "jago" in first_page_text or "kantong utama" in first_page_text:
                 return "jago"
             if "seabank" in first_page_text or "rekening koran" in first_page_text:
@@ -48,7 +53,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--bank",
-        choices=["auto", "jago", "seabank", "gopay", "saqu"],
+        choices=["auto", "jago", "seabank", "gopay", "saqu", "bca"],
         default="auto",
         help="Bank statement format (default: auto)",
     )
@@ -73,6 +78,8 @@ def main() -> None:
             result = parse_gopay(args.file, password)
         elif bank == "saqu":
             result = parse_saqu(args.file, password)
+        elif bank == "bca":
+            result = parse_bca(args.file, password)
         else:
             sys.stderr.write(f"Unsupported bank: {bank}\n")
             sys.exit(1)

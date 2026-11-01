@@ -160,7 +160,7 @@ func (s *Service) ImportBytesWithPassword(ctx context.Context, accountID int64, 
 			return nil, fmt.Errorf("%w: parsing blu csv: %w", ErrParseFailed, err)
 		}
 
-	case FormatJagoPDF, FormatSeaBankPDF, FormatSaquPDF, FormatGoPayPDF, FormatAutoPDF:
+	case FormatJagoPDF, FormatSeaBankPDF, FormatSaquPDF, FormatGoPayPDF, FormatBCAPDF, FormatAutoPDF:
 		tmpFile, err := os.CreateTemp("", "statement-*.pdf")
 		if err != nil {
 			return nil, fmt.Errorf("creating temp file for pdf parsing: %w", err)

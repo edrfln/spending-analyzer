@@ -65,6 +65,17 @@ func TestDetectFormat_GoPayPDF(t *testing.T) {
 	assert.Equal(t, ingest.FormatGoPayPDF, format)
 }
 
+// BCA rows can name a Jago account, so the BCA table header must win over "jago".
+func TestDetectFormat_BCAPDF(t *testing.T) {
+	root := findProjectRoot(t)
+	data, err := os.ReadFile(filepath.Join(root, "parsers", "tests", "golden", "bca_sample.pdf"))
+	require.NoError(t, err)
+
+	format, err := ingest.DetectFormat(data)
+	require.NoError(t, err)
+	assert.Equal(t, ingest.FormatBCAPDF, format)
+}
+
 func TestDetectFormat_SeaBankPDF(t *testing.T) {
 	root := findProjectRoot(t)
 	pdfPath := filepath.Join(root, "parsers", "tests", "golden", "seabank_sample.pdf")

@@ -64,7 +64,8 @@ func DetectSelfTransfer(
 		if ownerUpper == "" {
 			continue
 		}
-		if cpNameUpper == ownerUpper || strings.Contains(cpNameUpper, ownerUpper) || strings.Contains(descUpper, ownerUpper) {
+		if cpNameUpper == ownerUpper || strings.Contains(cpNameUpper, ownerUpper) || strings.Contains(descUpper, ownerUpper) ||
+			isCutOffName(cpNameUpper, ownerUpper) {
 			matchesOwner = true
 			break
 		}
@@ -142,4 +143,14 @@ func DetectSelfTransfer(
 	}
 
 	return info
+}
+
+// minCutOffNameLen is the shortest cut-off name taken as the owner's: shorter prefixes
+// ("JANE", "JANE DOE" of "JANE DOE SMITH") could just as well be someone else.
+const minCutOffNameLen = 12
+
+// isCutOffName reports whether name is the owner's name cut off by the bank, e.g. BCA
+// prints at most 18 characters ("JANE DOE SMITHERSO" for "JANE DOE SMITHERSON").
+func isCutOffName(name, owner string) bool {
+	return len(name) >= minCutOffNameLen && len(name) < len(owner) && strings.HasPrefix(owner, name)
 }

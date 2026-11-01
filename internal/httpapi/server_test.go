@@ -467,7 +467,7 @@ func TestGetApiAccounts_Success(t *testing.T) {
 	assert.True(t, trackedMap[gen.Seabank], "SeaBank should be tracked")
 	assert.True(t, trackedMap[gen.Gopay], "GoPay should be tracked")
 	assert.True(t, trackedMap[gen.Saqu], "Saqu should be tracked")
-	assert.False(t, trackedMap[gen.Bca], "BCA should NOT be tracked")
+	assert.True(t, trackedMap[gen.Bca], "BCA should be tracked")
 
 	// Find Blu and Jago accounts
 	var bluAcct, jagoAcct *gen.Account

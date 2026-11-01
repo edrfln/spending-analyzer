@@ -18,6 +18,7 @@ const (
 	FormatJagoPDF    Format = "jago"
 	FormatSeaBankPDF Format = "seabank"
 	FormatSaquPDF    Format = "saqu"
+	FormatBCAPDF     Format = "bca"
 	FormatGoPayPDF   Format = "gopay"
 	FormatAutoPDF    Format = "auto" // PDF whose provider is resolved by the Python parser
 	FormatUnknown    Format = "unknown"
@@ -65,6 +66,11 @@ func DetectFormat(data []byte) (Format, error) {
 		if strings.Contains(pdfText, "total coins") ||
 			(strings.Contains(pdfText, "metode pembayaran") && strings.Contains(pdfText, "id transaksi")) {
 			return FormatGoPayPDF, nil
+		}
+		// Checked before Jago: a BCA row can name a Jago account. The table header
+		// "TANGGAL KETERANGAN CBG MUTASI SALDO" is BCA's own.
+		if strings.Contains(pdfText, "keterangan") && strings.Contains(pdfText, "cbg") && strings.Contains(pdfText, "mutasi") {
+			return FormatBCAPDF, nil
 		}
 		if strings.Contains(pdfText, "jago") || strings.Contains(pdfText, "kantong utama") {
 			return FormatJagoPDF, nil

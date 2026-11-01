@@ -189,7 +189,7 @@ func (s *Server) PostApiImports(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, ingest.ErrUnsupportedFormat) {
-			writeError(w, http.StatusBadRequest, "unsupported_format", "unsupported statement format: must be Blu CSV, or a Jago, SeaBank or Bank Saqu PDF")
+			writeError(w, http.StatusBadRequest, "unsupported_format", "unsupported statement format: must be Blu CSV, or a Jago, SeaBank, Bank Saqu, GoPay or BCA PDF")
 			return
 		}
 		if errors.Is(err, ingest.ErrAccountMismatch) {

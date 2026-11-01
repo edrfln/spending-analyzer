@@ -46,7 +46,7 @@ func TestOpen_InMemory(t *testing.T) {
 		"seabank": {name: "SeaBank", kind: "bank", isOwn: 1, tracked: 1},
 		"gopay":   {name: "GoPay", kind: "ewallet", isOwn: 1, tracked: 1},
 		"saqu":    {name: "Saqu", kind: "bank", isOwn: 1, tracked: 1},
-		"bca":     {name: "BCA", kind: "bank", isOwn: 1, tracked: 0},
+		"bca":     {name: "BCA", kind: "bank", isOwn: 1, tracked: 1},
 	}
 
 	rows, err := db.Query("SELECT provider, name, kind, is_own, tracked FROM accounts")

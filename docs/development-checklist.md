@@ -76,7 +76,7 @@ A phase-by-phase tracking and verification checklist for building the **Spending
   - [x] `merchants` (id, name, default_category_id, default_platform_id)
   - [x] `category_rules` (id, priority, match_field, pattern, category_id, platform_id, merchant_id, kind_override)
 - [x] Seed Data Migration:
-  - [x] Accounts: Blu, Jago, SeaBank, GoPay (tracked); Saqu, BCA (untracked)
+  - [x] Accounts: Blu, Jago, SeaBank, GoPay, Saqu, BCA (tracked)
   - [x] Categories with Rupiah note palette: Food, Groceries, Shopping, Transport & travel, Bills & utilities, Entertainment, Pets, Transfers to people, PayLater, plus excluded Savings and Uncategorized
   - [x] Starter category rules
 - [x] SQLite Store Setup (`internal/store/store.go`):

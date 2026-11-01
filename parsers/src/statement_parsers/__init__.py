@@ -6,6 +6,7 @@ from statement_parsers.common.balance import check_running_balance, BalanceCheck
 from statement_parsers.jago import parse_jago
 from statement_parsers.seabank import parse_seabank
 from statement_parsers.gopay import parse_gopay
+from statement_parsers.bca import parse_bca
 
 __all__ = [
     "AccountInfo",
@@ -17,4 +18,5 @@ __all__ = [
     "parse_jago",
     "parse_seabank",
     "parse_gopay",
+    "parse_bca",
 ]
